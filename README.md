@@ -1,0 +1,118 @@
+# jj-ws
+
+`jw` keeps one Jujutsu repository and its workspaces in one project directory.
+Use `jw` or the project alias `jj ws`. Native `jj` commands still work.
+
+```sh
+nix build .
+export PATH="$PWD/result/bin:$PATH"
+
+jw clone <url> project
+cd project
+jw add auth
+jw add review -r 'payments@origin'
+jw list --tui
+cd "$(jw switch auth)"
+```
+
+The project root contains `.jj/` but has **no working copy**. Run `jj log`,
+`jj git fetch`, or `jj workspace list` there. Run `jj new`, `jj edit`, and
+commands that change files inside a child. Do not reuse `jj-ws-root`.
+
+`trunk/` is a clean reference checkout. `trunk()` is the base revision, which
+can point to a remote bookmark with any name. `trunk@` is the checkout's own
+change. `jw update` fetches once and refreshes the reference only if it can
+safely advance from the previous tip. It does not update task workspaces.
+
+## Daily use
+
+- `jw add NAME` creates a new change on local `trunk()`. Use `--fetch` to fetch
+  first, or `-r REV` to choose one parent. This does not create a bookmark.
+- `jw add` prompts for a name and a parent. `jw switch` opens a fuzzy picker.
+  Both commands print the absolute path. `jw root --project` prints the project root.
+- `jw list --json` reads recorded state. `jw status [NAME]` runs live `jj status`
+  and can snapshot edits. Run it before using `NAME@` as a parent if you want
+  the latest files. Workspaces share history, bookmarks, and operations.
+- `jw list -t` and `jw status -t` open terminal views. Use `j`/`k` or the arrow
+  keys to move, `g`/`G` for the ends, and `q` to quit. Page Up/Down scrolls status.
+- `jw doctor` checks the layout without repairing it. `jw update-stale NAME`
+  requests an explicit refresh. `jw forget NAME` only forgets a missing checkout.
+  `jw rename NAME` only repairs a name to match the current child directory.
+
+## Removal
+
+Stop writers first. File checks and deletion are not atomic.
+
+```sh
+jw rm review --dry-run
+jw rm review
+```
+
+Or run `jw rm`, mark workspaces with Tab, and press Enter to review. Only `y`
+confirms. The command protects the root, `trunk/`, and the current workspace.
+It refuses unverified paths, nonempty changes, dependent changes, modified
+files, and extra files, including ignored ones. It does not delete bookmarks.
+A clean checkout can still be based on unpublished work. Check its parent.
+
+`--dry-run` makes no changes. `--force` skips confirmation only. Removal with
+`--force` requires explicit names. Multiple removals are not a transaction:
+if one fails, earlier removals remain complete.
+
+## Migration and recovery
+
+Run `jw migrate --dry-run` at the root of a clean, single-workspace jj repository
+on `trunk()`. Stop other writers, then run `jw migrate`. The repository must
+have a full checkout and its own Git store. Move ignored files out first.
+Allow space for a full copy in the sibling `PROJECT.jw-backup/` directory.
+
+If conversion fails after backup, keep both directories. Move the incomplete
+project aside and restore `PROJECT.jw-backup/repository` to the original path.
+Restore any saved `repo.toml` and `workspace.toml` at the paths reported by
+`jj config path --repo` and `jj config path --workspace` in the restored repo.
+Compare any existing config before replacing it. Check `jj status` and `jj log`.
+
+Clone and migration install the bundled skill under both `.agents/skills/`
+and `.claude/skills/`. `jw agent-skill` repairs missing copies. Use `--print`
+to inspect the skill and `--replace` to request replacement of local edits.
+
+If setup stopped before opt-in, run `jj workspace list` at the project root.
+Continue only if `trunk/` is registered and the root has no working copy.
+
+1. Run `jw agent-skill --dir .agents/skills` and repeat for `.claude/skills`.
+2. If `jj ws` is unused, run `jj config set --repo aliases.ws '["util","exec","--","jw"]'`.
+   Leave any existing alias intact.
+3. Run `jj config set --repo jj-ws.enabled true`, then `jw doctor`.
+
+## Shell integration and hooks
+
+To let `switch` change your shell's directory, use one of:
+
+```sh
+eval "$(jw init bash)"
+eval "$(jw init zsh)"
+jw init fish | source
+```
+
+With integration, use `jw switch auth` directly. `--no-jj-wrapper` leaves `jj`
+alone. The Nix package includes man pages and completions. `jw completion SHELL`
+prints a completion script for Bash, Zsh, or Fish.
+
+Optional hooks are argument arrays in the **repository** config, for example:
+
+```toml
+[jj-ws]
+after-add = ["direnv", "status"]
+```
+
+`before-add` and `after-remove` run in the project root. `after-add` and
+`before-remove` run in the child. Hooks receive `JW_ROOT`, `JW_PATH`, and
+`JW_NAME`. Hook output goes to stderr. A failing hook stops the command; an
+after-hook failure does not undo the operation. Only configure trusted programs.
+
+## Development
+
+```sh
+nix develop -c cargo test --locked
+nix develop -c cargo clippy --locked --all-targets -- -D warnings
+nix flake check
+```
