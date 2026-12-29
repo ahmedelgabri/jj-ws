@@ -1,4 +1,5 @@
 mod migrate;
+mod native;
 mod project;
 mod removal;
 mod safety;
@@ -106,6 +107,24 @@ enum Action {
     /// Fetch and refresh the clean reference workspace, without moving tasks
     #[command(visible_alias = "u")]
     Update,
+    /// Forget a missing workspace without deleting files
+    Forget {
+        name: String,
+        #[command(flatten)]
+        approval: Approval,
+    },
+    /// Repair a workspace name to match its existing directory
+    Rename {
+        name: String,
+        #[command(flatten)]
+        approval: Approval,
+    },
+    /// Explicitly update stale files in a named workspace
+    UpdateStale {
+        name: String,
+        #[command(flatten)]
+        approval: Approval,
+    },
     /// Check the managed layout without making repairs
     Doctor,
 }
@@ -176,6 +195,9 @@ fn main() -> Result<()> {
         }
         Action::Remove { names, approval } => removal::remove(names, approval)?,
         Action::Update => work::update()?,
+        Action::Forget { name, approval } => native::forget(&name, approval)?,
+        Action::UpdateStale { name, approval } => native::update_stale(&name, approval)?,
+        Action::Rename { name, approval } => native::rename(&name, approval)?,
         Action::Doctor => {
             let root = ui::progress("Checking workspace paths and configuration", || {
                 let layout = Project::discover()?;

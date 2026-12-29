@@ -525,6 +525,32 @@ fn migration_preserves_history_and_leaves_a_recoverable_backup() {
 }
 
 #[test]
+fn native_commands_do_not_bypass_layout_guards() {
+    let repo = Repo::managed();
+    repo.run("p", "jw", &["add", "task"]);
+    repo.refuse("p", &["forget", "task", "--force"], "missing");
+    repo.refuse("p/task", &["rename", "wrong", "--force"], "directory");
+    repo.run("p/task", "jj", &["workspace", "rename", "mismatched"]);
+    repo.run("p/task", "jw", &["rename", "task", "--force"]);
+    let path = repo.0.path().join("p/task");
+    fs::write(path.join("file"), "edited").unwrap();
+    repo.run("p/task", "jj", &["status"]);
+    repo.run(
+        "p",
+        "jj",
+        &["restore", "--from", "trunk()", "--into", "task@"],
+    );
+    repo.refuse("p", &["rm", "task", "--force"], "modified");
+    repo.run("p", "jw", &["update-stale", "task", "--force"]);
+    assert_eq!(fs::read_to_string(path.join("file")).unwrap(), "hello");
+    fs::rename(&path, repo.0.path().join("moved")).unwrap();
+    repo.run("p", "jw", &["forget", "task", "--dry-run"]);
+    repo.run("p", "jw", &["forget", "task", "--force"]);
+    assert!(repo.0.path().join("moved/file").exists());
+    repo.run("p", "jw", &["doctor"]);
+}
+
+#[test]
 fn concurrent_adds_reserve_only_one_checkout_and_reject_symlinks() {
     let repo = Repo::managed();
     let root = repo.0.path().join("p");
