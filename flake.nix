@@ -9,6 +9,7 @@
   }: let
     eachSystem = nixpkgs.lib.genAttrs ["aarch64-darwin" "aarch64-linux" "x86_64-linux"];
     forSystems = f: eachSystem (system: f nixpkgs.legacyPackages.${system});
+    e2eTools = pkgs: with pkgs; [jujutsu git bash zsh fish bats jq (python3.withPackages (ps: [ps.pexpect]))];
   in {
     packages = forSystems (pkgs: let
       inherit (pkgs) lib;
@@ -19,7 +20,13 @@
         inherit (manifest.package) version;
         src = lib.fileset.toSource {
           root = ./.;
-          fileset = lib.fileset.unions [./Cargo.toml ./Cargo.lock ./src ./skills ./tests];
+          fileset = lib.fileset.unions [
+            ./Cargo.toml
+            ./Cargo.lock
+            ./src
+            ./skills
+            (lib.fileset.fileFilter (file: file.hasExt "rs") ./tests)
+          ];
         };
         cargoLock.lockFile = ./Cargo.lock;
         nativeBuildInputs = [pkgs.makeWrapper pkgs.installShellFiles];
@@ -46,11 +53,24 @@
       default = jj-ws;
     });
 
-    checks = eachSystem (system: {inherit (self.packages.${system}) jj-ws;});
+    checks = eachSystem (system: let
+      pkgs = nixpkgs.legacyPackages.${system};
+      inherit (self.packages.${system}) jj-ws;
+    in {
+      inherit jj-ws;
+      e2e =
+        pkgs.runCommand "jj-ws-e2e" {
+          nativeBuildInputs = e2eTools pkgs;
+          JW = "${jj-ws}/bin/jw";
+        } ''
+          bats --tap ${./tests/e2e}
+          touch "$out"
+        '';
+    });
 
     devShells = forSystems (pkgs: {
       default = pkgs.mkShell {
-        packages = with pkgs; [cargo rustc rustfmt clippy jujutsu git bash zsh fish];
+        packages = (with pkgs; [cargo rustc rustfmt clippy]) ++ e2eTools pkgs;
       };
     });
 
