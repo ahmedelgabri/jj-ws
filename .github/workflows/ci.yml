@@ -7,25 +7,34 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
-    name: Check (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Check and build (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        include:
+          - runner: ubuntu-latest
+            platform: linux-amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+          - runner: macos-latest
+            platform: darwin-arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: NixOS/nix-installer-action@a327cb1833c3e1477682d112e58a40b219d22b78 # v1.1.1
 
       - name: Check workflows
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.runner == 'ubuntu-latest'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -33,10 +42,102 @@ jobs:
           nix develop -c zizmor .github/workflows
 
       - name: Check Rust formatting and lints
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.runner == 'ubuntu-latest'
         run: |
           nix develop -c cargo fmt --check
           nix develop -c cargo clippy --locked --all-targets -- -D warnings
 
       - name: Build and run Rust and Bats tests
         run: nix flake check -L
+
+      - name: Check for an unreleased version
+        id: version
+        if: github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip release]')
+        run: |
+          version=$(nix eval --raw .#default.version)
+          if git show-ref --verify --quiet "refs/tags/v$version"; then
+            echo "v$version already exists"
+          else
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Use the runner's linker and SDK so downloads don't depend on /nix/store.
+      - name: Build standalone jw
+        if: steps.version.outputs.version != ''
+        run: |
+          nix shell --inputs-from . nixpkgs#cargo nixpkgs#rustc -c cargo build --locked --release --bin jw
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            libs=$(otool -L target/release/jw)
+          else
+            libs=$(ldd target/release/jw)
+          fi
+          echo "$libs"
+          [[ "$libs" != *"/nix/store/"* ]]
+
+      - name: Package jw, completions, and man pages
+        if: steps.version.outputs.version != ''
+        env:
+          DIR: jj-ws-${{ steps.version.outputs.version }}-${{ matrix.platform }}
+        run: |
+          mkdir -p "$DIR/completions"
+          cp target/release/jw "$DIR/"
+          "$DIR/jw" completion bash > "$DIR/completions/jw.bash"
+          "$DIR/jw" completion zsh > "$DIR/completions/_jw"
+          "$DIR/jw" completion fish > "$DIR/completions/jw.fish"
+          "$DIR/jw" man "$DIR/man"
+          nix shell --inputs-from . nixpkgs#gnutar -c tar -czf "$DIR.tar.gz" "$DIR"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.version.outputs.version != ''
+        with:
+          name: release-${{ matrix.platform }}
+          path: jj-ws-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: check
+    if: needs.check.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Publish the tag and attach the archives.
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: NixOS/nix-installer-action@a327cb1833c3e1477682d112e58a40b219d22b78 # v1.1.1
+        with:
+          github-token: ''
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate checksums and release notes
+        run: |
+          (
+            cd dist
+            sha256sum jj-ws-"$VERSION"-{linux-amd64,linux-arm64,darwin-arm64}.tar.gz > "jj-ws-$VERSION-checksums.txt"
+          )
+          previous=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true)
+          {
+            echo '## Changes'
+            git log --no-merges --format='- %s' "${previous:+$previous..}HEAD"
+            echo
+            echo '## Installation'
+            echo 'Install Jujutsu and Git, then extract the archive and add jw to your PATH.'
+            echo 'The archive includes shell completions and man pages.'
+          } > notes.md
+
+      - name: Publish the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          nix shell --inputs-from . nixpkgs#gh -c gh release create "v$VERSION" dist/* \
+            --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md

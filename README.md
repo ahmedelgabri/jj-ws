@@ -1,7 +1,14 @@
 # jj-ws
 
-`jw` keeps one Jujutsu repository and its workspaces in one project directory.
-Use `jw` or the project alias `jj ws`. Native `jj` commands still work.
+> [!WARNING]
+>
+> `jj-ws` is experimental. Back up your work before migrating a repository
+> or removing a workspace. Use `--dry-run` to review changes first.
+
+`jj-ws` takes the same approach as [git-wt](https://github.com/ahmedelgabri/git-wt),
+but for Jujutsu: keep one shared repository and all its workspaces in a single
+project directory. Use `jw` or the project alias `jj ws`. Native `jj` commands
+still work.
 
 ```sh
 nix build .
@@ -140,3 +147,14 @@ nix develop -c bats tests/e2e
 
 The tests use `result/bin/jw` by default. Set `JW` to another installed
 `bin/jw` path to test that package and its files under `share/`.
+
+## Releases
+
+After CI passes on `main`, the release workflow publishes `v<VERSION>` from
+`Cargo.toml` unless the tag already exists or the latest commit message
+contains `[skip release]`.
+
+[Releases](https://github.com/ahmedelgabri/jj-ws/releases) include SHA-256
+checksums and archives for Linux (x86-64 and ARM64) and macOS (Apple Silicon).
+Install Jujutsu and Git, extract the archive, and put `jw` on your `PATH`.
+Shell completions and man pages are in `completions/` and `man/`.
