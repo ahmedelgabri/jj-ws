@@ -1,3 +1,4 @@
+mod extras;
 mod migrate;
 mod native;
 mod project;
@@ -11,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, ensure};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use project::Project;
 
 #[derive(Parser)]
@@ -125,6 +126,17 @@ enum Action {
         #[command(flatten)]
         approval: Approval,
     },
+    /// Print shell functions so switch can change the parent directory
+    Init {
+        shell: extras::Shell,
+        /// Wrap only jw, leaving the jj command alone
+        #[arg(long)]
+        no_jj_wrapper: bool,
+    },
+    /// Print shell completions
+    Completion { shell: extras::Shell },
+    /// Generate man pages in a new directory
+    Man { directory: PathBuf },
     /// Check the managed layout without making repairs
     Doctor,
 }
@@ -198,6 +210,15 @@ fn main() -> Result<()> {
         Action::Forget { name, approval } => native::forget(&name, approval)?,
         Action::UpdateStale { name, approval } => native::update_stale(&name, approval)?,
         Action::Rename { name, approval } => native::rename(&name, approval)?,
+        Action::Init {
+            shell,
+            no_jj_wrapper,
+        } => shell.init(no_jj_wrapper),
+        Action::Completion { shell } => shell.completion(Cli::command()),
+        Action::Man { directory } => {
+            std::fs::create_dir(&directory)?;
+            clap_mangen::generate_to(Cli::command(), directory)?;
+        }
         Action::Doctor => {
             let root = ui::progress("Checking workspace paths and configuration", || {
                 let layout = Project::discover()?;

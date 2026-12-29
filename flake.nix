@@ -22,13 +22,21 @@
           fileset = lib.fileset.unions [./Cargo.toml ./Cargo.lock ./src ./skills ./tests];
         };
         cargoLock.lockFile = ./Cargo.lock;
-        nativeBuildInputs = [pkgs.makeWrapper];
-        nativeCheckInputs = runtime;
+        nativeBuildInputs = [pkgs.makeWrapper pkgs.installShellFiles];
+        nativeCheckInputs = runtime ++ [pkgs.bash pkgs.zsh pkgs.fish];
         # Rust embeds dependency source paths in panic messages.
         preBuild = ''
           export RUSTFLAGS="--remap-path-prefix=$NIX_BUILD_TOP=/build ''${RUSTFLAGS:-}"
         '';
         postInstall = ''
+          "$out/bin/jw" man "$TMPDIR/manual"
+          installManPage "$TMPDIR/manual"/*.1
+          for shell in bash zsh fish; do
+            "$out/bin/jw" completion "$shell" > "jw.$shell"
+          done
+          installShellCompletion --bash jw.bash --zsh --name _jw jw.zsh
+          installShellCompletion --fish jw.fish
+          install -Dm644 skills/jj-ws/SKILL.md "$out/share/jj-ws/SKILL.md"
           wrapProgram "$out/bin/jw" --prefix PATH : ${lib.makeBinPath runtime}
         '';
         meta.mainProgram = "jw";
@@ -42,7 +50,7 @@
 
     devShells = forSystems (pkgs: {
       default = pkgs.mkShell {
-        packages = with pkgs; [cargo rustc rustfmt clippy jujutsu git];
+        packages = with pkgs; [cargo rustc rustfmt clippy jujutsu git bash zsh fish];
       };
     });
 

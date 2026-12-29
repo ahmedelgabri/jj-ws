@@ -525,6 +525,41 @@ fn migration_preserves_history_and_leaves_a_recoverable_backup() {
 }
 
 #[test]
+fn shell_integration_changes_directory_only_on_switch() {
+    let repo = Repo::managed();
+    repo.run("p", "jw", &["add", "two words"]);
+    for shell in ["bash", "zsh", "fish"] {
+        let script = if shell == "fish" {
+            "jw init fish | source; jw switch --help >/dev/null; and jw switch 'two words'; and pwd; and jj ws switch trunk; and pwd".to_owned()
+        } else {
+            format!(
+                r#"eval "$(jw init {shell})"; jw switch --help >/dev/null && jw switch 'two words' && pwd && jj ws switch trunk && pwd"#
+            )
+        };
+        let script = script.as_str();
+        let args = match shell {
+            "fish" => ["--no-config", "-c", script],
+            "zsh" => ["-f", "-c", script],
+            _ => ["--norc", "-c", script],
+        };
+        let result = repo.run("p", shell, &args);
+        let root = repo.0.path().join("p").canonicalize().unwrap();
+        assert_eq!(
+            result,
+            format!("{}/two words\n{}/trunk", root.display(), root.display())
+        );
+        assert!(
+            repo.run(".", "jw", &["completion", shell])
+                .contains("switch")
+        );
+    }
+    repo.run(".", "jw", &["man", "manual"]);
+    for file in ["jw.1", "jw-add.1", "jw-remove.1"] {
+        assert!(repo.0.path().join("manual").join(file).is_file());
+    }
+}
+
+#[test]
 fn native_commands_do_not_bypass_layout_guards() {
     let repo = Repo::managed();
     repo.run("p", "jw", &["add", "task"]);
