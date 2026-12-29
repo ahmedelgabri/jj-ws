@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 
 use crate::project::{Project, RESERVED, trunk};
-use crate::{jj, query};
+use crate::{Approval, jj, query};
 
 const SKILL: &str = include_str!("../skills/jj-ws/SKILL.md");
 const ALIAS: &str = r#"["util","exec","--","jw"]"#;
@@ -75,7 +75,7 @@ pub fn prepare(root: &Path) -> Result<()> {
     );
     run(&reference, &["workspace", "forget", RESERVED])?;
     Project::inspect(root)?.check()?;
-    install_skills(root)
+    install_skills(root, None, false, Approval::default())
 }
 
 pub fn configure(root: &Path) -> Result<()> {
@@ -114,25 +114,89 @@ pub fn alias_is_installed(root: &Path) -> Result<bool> {
     Ok(alias(root)? == ALIAS)
 }
 
-fn install_skills(root: &Path) -> Result<()> {
+pub fn agent_skill(
+    print: bool,
+    dir: Option<PathBuf>,
+    replace: bool,
+    approval: Approval,
+) -> Result<()> {
+    if print {
+        print!("{SKILL}");
+        return Ok(());
+    }
+    ensure!(!approval.force || replace, "--force requires --replace");
+    let root = if dir.is_some() {
+        std::env::current_dir()?
+    } else {
+        let project = Project::discover()?;
+        project.check_layout()?;
+        project.root
+    };
+    install_skills(&root, dir, replace, approval)
+}
+
+fn check_skill_path(path: &Path) -> Result<()> {
+    for parent in path.ancestors() {
+        ensure!(
+            !parent.is_symlink(),
+            "refusing symlink: {}",
+            parent.display()
+        );
+    }
+    Ok(())
+}
+
+fn install_skills(
+    root: &Path,
+    dir: Option<PathBuf>,
+    replace: bool,
+    approval: Approval,
+) -> Result<()> {
+    let dirs = match dir {
+        Some(dir) => vec![root.join(dir)],
+        None => vec![root.join(".agents/skills"), root.join(".claude/skills")],
+    };
     let mut missing = Vec::new();
-    for agent in [".agents", ".claude"] {
-        let mut path = root.to_owned();
-        for part in [agent, "skills", "jj-ws", "SKILL.md"] {
-            path.push(part);
-            ensure!(!path.is_symlink(), "refusing symlink: {}", path.display());
-        }
+    let mut modified = Vec::new();
+    for dir in dirs {
+        let path = dir.join("jj-ws/SKILL.md");
+        check_skill_path(&path)?;
         match fs::read(&path) {
-            Ok(content) => ensure!(
-                content == SKILL.as_bytes(),
-                "preserving modified skill: {}",
-                path.display()
-            ),
+            Ok(content) if content == SKILL.as_bytes() => (),
+            Ok(content) => {
+                ensure!(replace, "preserving modified skill: {}", path.display());
+                modified.push((path, content));
+            }
             Err(err) if err.kind() == ErrorKind::NotFound => missing.push(path),
             Err(err) => return Err(err).with_context(|| format!("cannot read {}", path.display())),
         }
     }
+    if approval.dry_run {
+        for path in &missing {
+            println!("Install {}", path.display());
+        }
+    }
+    if !modified.is_empty() {
+        let targets = modified
+            .iter()
+            .map(|(path, _)| path.display().to_string())
+            .collect::<Vec<_>>();
+        if !approval.authorize("Replace modified skills", &targets)? {
+            return Ok(());
+        }
+    }
+    if approval.dry_run {
+        return Ok(());
+    }
+    for (path, previous) in modified {
+        check_skill_path(&path)?;
+        ensure!(fs::read(&path)? == previous, "skill changed during review");
+        let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+        file.write_all(SKILL.as_bytes())?;
+        file.persist(path)?;
+    }
     for path in missing {
+        check_skill_path(&path)?;
         fs::create_dir_all(path.parent().unwrap())?;
         File::create_new(&path)?.write_all(SKILL.as_bytes())?;
     }

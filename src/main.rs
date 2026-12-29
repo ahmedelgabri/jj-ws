@@ -40,6 +40,20 @@ enum Action {
         source: String,
         directory: Option<PathBuf>,
     },
+    /// Install or repair the project-local agent skill
+    AgentSkill {
+        /// Print the bundled skill without installing it
+        #[arg(long, conflicts_with_all = ["dir", "replace", "dry_run", "force"])]
+        print: bool,
+        /// Install in this skill directory instead of both project directories
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Allow replacing modified skills after confirmation
+        #[arg(long)]
+        replace: bool,
+        #[command(flatten)]
+        approval: Approval,
+    },
     /// Create a colocated workspace on trunk() or a single parent revision
     Add {
         name: Option<String>,
@@ -127,6 +141,12 @@ fn main() -> Result<()> {
         } => work::add(name, revision, fetch)?,
         Action::Switch { name } => work::switch(name)?,
         Action::Status { name, tui } => work::status(name, tui)?,
+        Action::AgentSkill {
+            print,
+            dir,
+            replace,
+            approval,
+        } => setup::agent_skill(print, dir, replace, approval)?,
         Action::Root { project, name } => {
             let layout = Project::discover()?;
             let path = if project {

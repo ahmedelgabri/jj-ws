@@ -428,6 +428,35 @@ fn update_refreshes_only_the_pristine_reference() {
 }
 
 #[test]
+fn skills_repair_both_locations_without_overwriting_local_edits_or_following_links() {
+    let repo = Repo::managed();
+    let root = repo.0.path().join("p");
+    let file = root.join(".agents/skills/jj-ws/SKILL.md");
+    let other = root.join(".claude/skills/jj-ws/SKILL.md");
+    fs::remove_file(&file).unwrap();
+    fs::write(&other, "mine").unwrap();
+    repo.refuse("p/trunk", &["agent-skill"], "modified");
+    assert!(!file.exists());
+    repo.refuse("p", &["agent-skill", "--replace"], "terminal");
+    repo.run(
+        "p",
+        "jw",
+        &["agent-skill", "--replace", "--force", "--dry-run"],
+    );
+    assert_eq!(fs::read_to_string(&other).unwrap(), "mine");
+    repo.run("p/trunk", "jw", &["agent-skill", "--replace", "--force"]);
+    assert_eq!(fs::read(&other).unwrap(), fs::read(&file).unwrap());
+    assert_eq!(
+        repo.run(".", "jw", &["agent-skill", "--print"]),
+        fs::read_to_string(&file).unwrap().trim()
+    );
+    std::os::unix::fs::symlink(&root, root.join("bad")).unwrap();
+    repo.refuse("p", &["agent-skill", "--dir", "bad"], "symlink");
+    repo.run("p", "jw", &["agent-skill", "--dir", "custom"]);
+    assert!(root.join("custom/jj-ws/SKILL.md").exists());
+}
+
+#[test]
 fn concurrent_adds_reserve_only_one_checkout_and_reject_symlinks() {
     let repo = Repo::managed();
     let root = repo.0.path().join("p");
