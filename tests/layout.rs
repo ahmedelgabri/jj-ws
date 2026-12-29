@@ -457,6 +457,74 @@ fn skills_repair_both_locations_without_overwriting_local_edits_or_following_lin
 }
 
 #[test]
+fn migration_preserves_history_and_leaves_a_recoverable_backup() {
+    let repo = Repo::with_history();
+    repo.run(
+        ".",
+        "jj",
+        &["git", "clone", "--colocate", "upstream", "before"],
+    );
+    let parent = repo.run(
+        "before",
+        "jj",
+        &["log", "-r", "@-", "-T", "commit_id", "--no-graph"],
+    );
+    let root = repo.0.path().join("before");
+    repo.refuse("before", &["migrate"], "terminal");
+    fs::write(root.join(".env"), "secret").unwrap();
+    repo.refuse("before", &["migrate", "--force"], ".env");
+    fs::remove_file(root.join(".env")).unwrap();
+    let preview = repo.run("before", "jw", &["migrate", "--dry-run"]);
+    assert!(preview.contains("trunk") && preview.contains("pending"));
+    assert!(root.join(".git").is_dir());
+    assert!(!root.join("trunk").exists());
+    repo.run("before", "jw", &["migrate", "--force"]);
+    assert!(!root.join(".git").exists());
+    assert!(!root.join("file").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("trunk/file")).unwrap(),
+        "hello"
+    );
+    assert!(root.join(".claude/skills/jj-ws/SKILL.md").exists());
+    assert!(root.join(".agents/skills/jj-ws/SKILL.md").exists());
+    repo.run("before/trunk", "jj", &["ws", "doctor"]);
+    assert_eq!(
+        parent,
+        repo.run(
+            "before/trunk",
+            "jj",
+            &["log", "-r", "@-", "-T", "commit_id", "--no-graph"]
+        )
+    );
+    let backup = repo.0.path().join("before.jw-backup/repository");
+    assert!(backup.join(".git").is_dir());
+    assert_eq!(fs::read_to_string(backup.join("file")).unwrap(), "hello");
+    repo.refuse("before", &["migrate", "--force"], "single");
+
+    let config = repo.run("before", "jj", &["config", "path", "--repo"]);
+    fs::rename(&root, repo.0.path().join("converted")).unwrap();
+    fs::rename(&backup, &root).unwrap();
+    fs::copy(repo.0.path().join("before.jw-backup/repo.toml"), config).unwrap();
+    assert_eq!(
+        repo.run(
+            "before",
+            "jj",
+            &["log", "-r", "@-", "-T", "commit_id", "--no-graph"]
+        ),
+        parent
+    );
+    assert_eq!(
+        repo.run(
+            "before",
+            "jj",
+            &["config", "get", "revset-aliases.\"trunk()\""]
+        ),
+        "stable@origin"
+    );
+    assert!(repo.run("before", "jj", &["diff", "--summary"]).is_empty());
+}
+
+#[test]
 fn concurrent_adds_reserve_only_one_checkout_and_reject_symlinks() {
     let repo = Repo::managed();
     let root = repo.0.path().join("p");

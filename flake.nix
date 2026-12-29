@@ -12,7 +12,7 @@
   in {
     packages = forSystems (pkgs: let
       inherit (pkgs) lib;
-      runtime = [pkgs.jujutsu pkgs.git];
+      runtime = [pkgs.jujutsu pkgs.git pkgs.coreutils];
       manifest = builtins.fromTOML (builtins.readFile ./Cargo.toml);
       jj-ws = pkgs.rustPlatform.buildRustPackage {
         pname = manifest.package.name;

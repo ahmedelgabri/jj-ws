@@ -1,3 +1,4 @@
+mod migrate;
 mod project;
 mod removal;
 mod safety;
@@ -39,6 +40,11 @@ enum Action {
     Clone {
         source: String,
         directory: Option<PathBuf>,
+    },
+    /// Convert a clean, single-workspace jj repository on trunk(), keeping a backup
+    Migrate {
+        #[command(flatten)]
+        approval: Approval,
     },
     /// Install or repair the project-local agent skill
     AgentSkill {
@@ -141,6 +147,7 @@ fn main() -> Result<()> {
         } => work::add(name, revision, fetch)?,
         Action::Switch { name } => work::switch(name)?,
         Action::Status { name, tui } => work::status(name, tui)?,
+        Action::Migrate { approval } => migrate::migrate(approval)?,
         Action::AgentSkill {
             print,
             dir,
