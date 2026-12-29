@@ -120,8 +120,23 @@ after-hook failure does not undo the operation. Only configure trusted programs.
 
 ## Development
 
+`nix flake check` runs the Rust integration tests and a separate Bats suite
+against the installed `jw` package. The Bats tests use local repositories
+and real pseudo-terminals for the pickers and dashboards. See the
+[coverage matrix](tests/COVERAGE.md) for tested scenarios and limits.
+
 ```sh
 nix develop -c cargo test --locked
 nix develop -c cargo clippy --locked --all-targets -- -D warnings
 nix flake check
 ```
+
+To run Bats directly, build the package first. Rebuild after changing Rust code.
+
+```sh
+nix build
+nix develop -c bats tests/e2e
+```
+
+The tests use `result/bin/jw` by default. Set `JW` to another installed
+`bin/jw` path to test that package and its files under `share/`.
