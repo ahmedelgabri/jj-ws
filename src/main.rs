@@ -1,4 +1,6 @@
 mod project;
+mod removal;
+mod safety;
 mod setup;
 mod ui;
 mod work;
@@ -19,6 +21,16 @@ use project::Project;
 struct Cli {
     #[command(subcommand)]
     command: Action,
+}
+
+#[derive(clap::Args, Clone, Copy, Default)]
+struct Approval {
+    /// Print the proposed changes without making them
+    #[arg(long, short = 'n')]
+    dry_run: bool,
+    /// Skip confirmation, never safety checks
+    #[arg(long)]
+    force: bool,
 }
 
 #[derive(Subcommand)]
@@ -63,6 +75,13 @@ enum Action {
         /// Browse workspace details in an interactive terminal
         #[arg(short, long, conflicts_with = "json")]
         tui: bool,
+    },
+    /// Remove named workspaces or select them interactively
+    #[command(visible_alias = "rm")]
+    Remove {
+        names: Vec<String>,
+        #[command(flatten)]
+        approval: Approval,
     },
     /// Check the managed layout without making repairs
     Doctor,
@@ -125,6 +144,7 @@ fn main() -> Result<()> {
                 layout.list(json)?;
             }
         }
+        Action::Remove { names, approval } => removal::remove(names, approval)?,
         Action::Doctor => {
             let root = ui::progress("Checking workspace paths and configuration", || {
                 let layout = Project::discover()?;

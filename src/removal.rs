@@ -1,0 +1,77 @@
+use std::collections::HashSet;
+
+use anyhow::{Context, Result, ensure};
+
+use crate::{Approval, project::Project, safety, setup::run, ui, work};
+
+pub fn remove(mut names: Vec<String>, approval: Approval) -> Result<()> {
+    ensure!(
+        !approval.force || !names.is_empty(),
+        "--force requires explicit workspace names"
+    );
+    let project = Project::discover()?;
+    project.check_layout()?;
+    if names.is_empty() {
+        let choices = project
+            .workspaces
+            .iter()
+            .filter(|ws| !ws.current && ws.name != "trunk")
+            .map(ui::choice)
+            .collect();
+        names = ui::pick("Remove", choices, true)?;
+    }
+    let mut seen = HashSet::new();
+    let mut targets = Vec::new();
+    let mut review = Vec::new();
+    for name in &names {
+        work::valid_name(name)?;
+        ensure!(name != "trunk", "trunk is protected");
+        ensure!(seen.insert(name), "duplicate target: {name}");
+        let path = project.workspace(name)?;
+        ensure!(
+            path != project.caller,
+            "cannot remove the current workspace"
+        );
+        ensure!(
+            !path.join(".git").is_dir(),
+            "refusing embedded Git repository: {name}"
+        );
+        let checkout = safety::pristine(path)?;
+        review.push(format!(
+            "{name}  {}  ·  parent {:.12}",
+            path.display(),
+            checkout.parents[0]
+        ));
+        targets.push((name, path, checkout));
+    }
+    if !approval.authorize("Delete workspace directories and files", &review)? {
+        println!("Live checkout checks pending. Stop other writers before removal.");
+        return Ok(());
+    }
+    for (_, path, checkout) in &targets {
+        safety::recheck(path, checkout)?;
+    }
+    for (name, path, checkout) in targets {
+        work::hook(&project.root, "before-remove", name)?;
+        let fresh = Project::discover()?;
+        fresh.check_layout()?;
+        ensure!(
+            fresh.workspace(name)? == path && !path.join(".git").is_dir(),
+            "workspace changed: {name}"
+        );
+        safety::recheck(path, &checkout)?;
+        run(&project.root, &["workspace", "remove", "--", name])?;
+        let updated = Project::inspect(&project.root)?;
+        ensure!(
+            !path.try_exists()?
+                && !path.is_symlink()
+                && !updated.workspaces.iter().any(|ws| ws.name == *name),
+            "incomplete removal of {name}; inspect {}",
+            path.display()
+        );
+        println!("Removed {name}");
+        work::hook(&project.root, "after-remove", name)
+            .with_context(|| format!("{name} was already removed"))?;
+    }
+    Ok(())
+}

@@ -344,3 +344,65 @@ pub fn pick(label: &str, choices: Vec<(String, String)>, multi: bool) -> Result<
         })
         .collect()
 }
+
+pub fn confirm(action: &str, targets: &[String]) -> Result<()> {
+    ensure!(
+        interactive_output() && io::stdin().is_terminal() && io::stderr().is_terminal(),
+        "confirmation requires an interactive terminal; preview with --dry-run or use --force with explicit targets"
+    );
+    let result = ratatui::try_init().and_then(|mut terminal| {
+        let mut offset = 0u16;
+        loop {
+            let mut last = 0;
+            let mut can_confirm = false;
+            terminal.draw(|frame| {
+                use Constraint::{Length, Min};
+                let [body, footer] = Layout::vertical([Min(1), Length(1)]).areas(frame.area());
+                if body.width < 40 || body.height < 4 {
+                    frame.render_widget("Resize to review; Esc cancels", body);
+                    return;
+                }
+                let border = if color_enabled() {
+                    Style::new().yellow()
+                } else {
+                    Style::new()
+                };
+                let lines = targets
+                    .iter()
+                    .map(|t| Line::from(t.escape_debug().to_string()))
+                    .collect::<Vec<_>>();
+                let panel = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
+                    Block::bordered()
+                        .border_style(border)
+                        .title(format!(" {action} ")),
+                );
+                let Ok(height) = u16::try_from(panel.line_count(body.width)) else {
+                    frame.render_widget("Too many targets to review; Esc cancels", body);
+                    return;
+                };
+                last = height.saturating_sub(body.height);
+                offset = offset.min(last);
+                frame.render_widget(panel.scroll((offset, 0)), body);
+                can_confirm = offset == last;
+                let keys = if can_confirm {
+                    " y confirm   Enter / Esc cancel"
+                } else {
+                    " ↓ review all   Esc cancel"
+                };
+                frame.render_widget(keys, footer);
+            })?;
+            let Some(key) = event::read()?.as_key_press_event() else {
+                continue;
+            };
+            match key.code {
+                KeyCode::Down | KeyCode::Char('j') => offset = offset.saturating_add(1),
+                KeyCode::Up | KeyCode::Char('k') => offset = offset.saturating_sub(1),
+                KeyCode::Char('y') if can_confirm && key.modifiers.is_empty() => return Ok(true),
+                _ => return Ok(false),
+            }
+        }
+    });
+    ratatui::try_restore()?;
+    ensure!(result?, "cancelled");
+    Ok(())
+}

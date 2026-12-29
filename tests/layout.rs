@@ -18,6 +18,7 @@ impl Repo {
     fn with_history() -> Self {
         let repo = Self::new();
         fs::write(repo.0.path().join("upstream/file"), "hello").unwrap();
+        fs::write(repo.0.path().join("upstream/.gitignore"), ".env\n").unwrap();
         repo.run("upstream", "jj", &["describe", "-m", "initial"]);
         repo.run(
             "upstream",
@@ -328,6 +329,78 @@ impl Repo {
         );
     }
 }
+
+#[test]
+fn removal_is_explicit_and_protects_files_before_touching_any_target() {
+    let repo = Repo::managed();
+    let root = repo.0.path().join("p");
+    for name in ["one", "two"] {
+        repo.run("p", "jw", &["add", name]);
+    }
+    let op = || {
+        repo.run(
+            "p",
+            "jj",
+            &["op", "log", "--no-graph", "-n", "1", "-T", "id"],
+        )
+    };
+    let before = op();
+    assert!(
+        repo.run("p", "jw", &["rm", "one", "--dry-run"])
+            .contains("one")
+    );
+    repo.refuse("p", &["rm", "one"], "terminal");
+    let piped = repo.invoke("p", "sh", &["-c", "echo y | jj ws rm one"]);
+    assert!(
+        !piped.status.success() && String::from_utf8_lossy(&piped.stderr).contains("terminal"),
+        "{piped:?}"
+    );
+    repo.refuse("p", &["rm", "--force"], "explicit");
+    repo.refuse("p", &["rm", "trunk", "--force"], "protected");
+    repo.refuse("p/one", &["rm", "one", "--force"], "current");
+    fs::write(root.join("two/file"), "dirty").unwrap();
+    repo.refuse("p", &["rm", "one", "two", "--force"], "modified");
+    assert!(root.join("one/file").is_file());
+    assert_eq!(before, op());
+    fs::write(root.join("two/file"), "hello").unwrap();
+    fs::write(root.join("two/.env"), "private").unwrap();
+    repo.refuse("p", &["rm", "two", "--force"], ".env");
+    fs::remove_file(root.join("two/.env")).unwrap();
+    repo.run("p", "jw", &["rm", "one", "two", "--force"]);
+    assert!(!root.join("one").exists() && !root.join("two").exists());
+    repo.run("p", "jw", &["doctor"]);
+}
+
+#[test]
+fn hook_changes_and_duplicate_identities_block_removal() {
+    let repo = Repo::managed();
+    let root = repo.0.path().join("p");
+    repo.run("p", "jw", &["add", "old"]);
+    repo.run(
+        "p",
+        "jj",
+        &[
+            "config",
+            "set",
+            "--repo",
+            "jj-ws.before-remove",
+            r#"["sh","-c","echo new > .env"]"#,
+        ],
+    );
+    repo.run("p", "jw", &["rm", "old", "--dry-run"]);
+    assert!(!root.join("old/.env").exists());
+    repo.refuse("p", &["rm", "old", "--force"], ".env");
+    repo.run("p", "jw", &["add", "other"]);
+    repo.run("p", "jj", &["workspace", "forget", "old"]);
+    repo.run("p/other", "jj", &["workspace", "rename", "old"]);
+    let refusal = repo.invoke("p", "jw", &["rm", "old", "--force"]);
+    assert!(
+        !refusal.status.success() && !refusal.stderr.is_empty(),
+        "{refusal:?}"
+    );
+    assert!(root.join("old/.env").exists() && root.join("other/file").is_file());
+}
+
 #[test]
 fn concurrent_adds_reserve_only_one_checkout_and_reject_symlinks() {
     let repo = Repo::managed();
@@ -350,5 +423,29 @@ fn concurrent_adds_reserve_only_one_checkout_and_reject_symlinks() {
     assert_eq!(
         fs::read_to_string(root.join("duplicate/file")).unwrap(),
         "hello"
+    );
+}
+
+#[test]
+fn removal_reviews_the_parent_and_preserves_unmerged_history() {
+    let repo = Repo::managed();
+    repo.run("p", "jw", &["add", "local"]);
+    fs::write(repo.0.path().join("p/local/file"), "local work").unwrap();
+    repo.run("p/local", "jj", &["describe", "-m", "not published"]);
+    repo.run("p/local", "jj", &["new"]);
+    let parent = repo.run(
+        "p/local",
+        "jj",
+        &["log", "-r", "@-", "--no-graph", "-T", "commit_id"],
+    );
+    let preview = repo.run("p", "jw", &["rm", "local", "--dry-run"]);
+    assert!(
+        preview.contains(&parent[..12]) && preview.contains("pending"),
+        "{preview}"
+    );
+    repo.run("p", "jw", &["rm", "local", "--force"]);
+    assert_eq!(
+        repo.run("p", "jj", &["file", "show", "-r", &parent, "file"]),
+        "local work"
     );
 }
