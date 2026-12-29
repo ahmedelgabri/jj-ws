@@ -70,7 +70,7 @@
 
     devShells = forSystems (pkgs: {
       default = pkgs.mkShell {
-        packages = (with pkgs; [cargo rustc rustfmt clippy]) ++ e2eTools pkgs;
+        packages = (with pkgs; [cargo rustc rustfmt clippy actionlint zizmor]) ++ e2eTools pkgs;
       };
     });
 

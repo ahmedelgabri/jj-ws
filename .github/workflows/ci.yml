@@ -1,0 +1,42 @@
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: NixOS/nix-installer-action@a327cb1833c3e1477682d112e58a40b219d22b78 # v1.1.1
+
+      - name: Check workflows
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          nix develop -c actionlint .github/workflows/*.yml
+          nix develop -c zizmor .github/workflows
+
+      - name: Check Rust formatting and lints
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          nix develop -c cargo fmt --check
+          nix develop -c cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Build and run Rust and Bats tests
+        run: nix flake check -L
