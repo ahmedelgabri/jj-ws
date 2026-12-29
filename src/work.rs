@@ -207,3 +207,42 @@ pub fn status(name: Option<String>, tui: bool) -> Result<()> {
     ensure!(!failed, "some workspaces could not be inspected");
     Ok(())
 }
+
+pub fn update() -> Result<()> {
+    use crate::{project::trunk, safety};
+    let project = Project::discover()?;
+    project.check_layout()?;
+    let reference = project.workspace("trunk")?;
+    let old = trunk(&project.root)?;
+    let checkout = safety::pristine(reference)?;
+    ensure!(
+        checkout.parents[0] == old,
+        "trunk workspace is not on the previous trunk() tip"
+    );
+    run(&project.root, &["git", "fetch"])?;
+    let new = trunk(&project.root)?;
+    if new == old {
+        println!("trunk is up to date");
+        return Ok(());
+    }
+    let ancestor = query(
+        &project.root,
+        &[
+            "log",
+            "--no-graph",
+            "-r",
+            &format!("{old} & ::{new}"),
+            "-T",
+            "commit_id",
+        ],
+    )?;
+    ensure!(
+        ancestor == old,
+        "trunk() did not fast-forward; leaving the checkout alone"
+    );
+    Project::discover()?.check_layout()?;
+    safety::recheck(reference, &checkout)?;
+    run(reference, &["new", &new])?;
+    println!("Updated trunk to {:.12}", new);
+    Ok(())
+}

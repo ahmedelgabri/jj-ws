@@ -83,6 +83,9 @@ enum Action {
         #[command(flatten)]
         approval: Approval,
     },
+    /// Fetch and refresh the clean reference workspace, without moving tasks
+    #[command(visible_alias = "u")]
+    Update,
     /// Check the managed layout without making repairs
     Doctor,
 }
@@ -145,6 +148,7 @@ fn main() -> Result<()> {
             }
         }
         Action::Remove { names, approval } => removal::remove(names, approval)?,
+        Action::Update => work::update()?,
         Action::Doctor => {
             let root = ui::progress("Checking workspace paths and configuration", || {
                 let layout = Project::discover()?;

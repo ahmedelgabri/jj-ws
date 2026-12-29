@@ -402,6 +402,32 @@ fn hook_changes_and_duplicate_identities_block_removal() {
 }
 
 #[test]
+fn update_refreshes_only_the_pristine_reference() {
+    let repo = Repo::managed();
+    let home = repo.0.path();
+    repo.run("p", "jw", &["add", "task"]);
+    fs::write(home.join("upstream/file"), "upstream").unwrap();
+    repo.run("upstream", "jj", &["describe", "-m", "next"]);
+    repo.run("upstream", "jj", &["bookmark", "set", "stable", "-r", "@"]);
+    repo.run("upstream", "jj", &["new"]);
+    repo.run("p/task", "jw", &["update"]);
+    assert_eq!(
+        fs::read_to_string(home.join("p/trunk/file")).unwrap(),
+        "upstream"
+    );
+    assert_eq!(
+        fs::read_to_string(home.join("p/task/file")).unwrap(),
+        "hello"
+    );
+    fs::write(home.join("p/trunk/file"), "local").unwrap();
+    repo.refuse("p", &["u"], "modified");
+    assert_eq!(
+        fs::read_to_string(home.join("p/trunk/file")).unwrap(),
+        "local"
+    );
+}
+
+#[test]
 fn concurrent_adds_reserve_only_one_checkout_and_reject_symlinks() {
     let repo = Repo::managed();
     let root = repo.0.path().join("p");
