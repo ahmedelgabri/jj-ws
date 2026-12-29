@@ -1,0 +1,203 @@
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+
+use crate::query;
+
+pub const RESERVED: &str = "jj-ws-root";
+
+const TEMPLATE: &str = r#"json({
+    "name" => name, "root" => root, "current" => current_workspace,
+    "change" => target.change_id(), "commit" => target.commit_id(),
+    "empty" => target.empty(), "conflict" => target.conflict()
+}) ++ "\n""#;
+
+#[derive(Deserialize, Serialize)]
+struct Workspace {
+    name: String,
+    root: Option<PathBuf>,
+    current: bool,
+    change: String,
+    commit: String,
+    empty: bool,
+    conflict: bool,
+    #[serde(default)]
+    problem: Option<String>,
+}
+
+pub struct Project {
+    pub root: PathBuf,
+    pub caller: PathBuf,
+    workspaces: Vec<Workspace>,
+}
+
+pub fn trunk(dir: &Path) -> Result<String> {
+    let id = query(
+        dir,
+        &[
+            "log",
+            "--no-graph",
+            "-r",
+            "trunk()",
+            "-T",
+            r#"if(!root && !conflict, commit_id, "invalid") ++ "\n""#,
+        ],
+    )?;
+    ensure!(
+        !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit()),
+        "trunk() must resolve to one non-root, conflict-free commit; check the remote default bookmark"
+    );
+    Ok(id)
+}
+
+impl Project {
+    pub fn discover() -> Result<Self> {
+        let caller = PathBuf::from(query(Path::new("."), &["root"])?);
+        let enabled = query(
+            &caller,
+            &[
+                "config",
+                "list",
+                "--repo",
+                "-T",
+                r#"if(name == "jj-ws.enabled", json(value))"#,
+            ],
+        )?;
+        ensure!(enabled == "true", "repository is not managed by jw");
+        let project = Self::inspect(&caller)?;
+        if project.root != caller {
+            let config = ["config", "path", "--repo"];
+            ensure!(
+                query(&project.root, &config)? == query(&caller, &config)?,
+                "workspace and project belong to different repositories"
+            );
+        }
+        Ok(project)
+    }
+
+    pub fn inspect(caller: &Path) -> Result<Self> {
+        let rows = query(caller, &["workspace", "list", "-T", TEMPLATE])?;
+        let mut workspaces: Vec<Workspace> = rows
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<Result<_, _>>()?;
+        let root = match workspaces.iter().find(|ws| ws.current) {
+            None => caller,
+            Some(ws) if ws.name == RESERVED => caller,
+            Some(ws) => {
+                ensure!(
+                    ws.root.as_deref() == Some(caller),
+                    "current workspace path does not match jj records"
+                );
+                caller.parent().context("missing project parent")?
+            }
+        };
+        // A forgotten child also has no current workspace. Its siblings must not
+        // be mistaken for children of a new management root.
+        let reference = root.join("trunk");
+        ensure!(
+            workspaces
+                .iter()
+                .any(|ws| ws.name == "trunk" && ws.root.as_ref() == Some(&reference)),
+            "cannot verify project root: expected a registered workspace at {}",
+            reference.display()
+        );
+        for ws in &mut workspaces {
+            let problem = match &ws.root {
+                None => Some("no recorded path"),
+                Some(path)
+                    if path.parent() != Some(root)
+                        || path.file_name() != Some(ws.name.as_ref()) =>
+                {
+                    Some("unexpected path")
+                }
+                Some(path) if path.is_symlink() => Some("symlinked workspace"),
+                Some(path) if !path.try_exists()? => Some("missing workspace"),
+                Some(path) if !path.join(".jj").is_dir() => Some("missing .jj directory"),
+                _ => None,
+            };
+            ws.problem = problem.map(str::to_owned);
+        }
+        Ok(Self {
+            root: root.to_owned(),
+            caller: caller.to_owned(),
+            workspaces,
+        })
+    }
+
+    pub fn workspace(&self, name: &str) -> Result<&Path> {
+        let ws = self
+            .workspaces
+            .iter()
+            .find(|ws| ws.name == name)
+            .with_context(|| format!("unknown workspace: {name}"))?;
+        if let Some(problem) = &ws.problem {
+            anyhow::bail!("{name}: {problem}");
+        }
+        ws.root.as_deref().context("no recorded workspace path")
+    }
+
+    pub fn check(&self) -> Result<()> {
+        ensure!(
+            !self
+                .workspaces
+                .iter()
+                .any(|ws| ws.name == RESERVED || ws.root.as_ref() == Some(&self.root)),
+            "project root is active or reserved name {RESERVED} is in use"
+        );
+        ensure!(
+            query(&self.root, &["sparse", "list"])?.is_empty(),
+            "root sparse patterns are not empty"
+        );
+        trunk(&self.root)?;
+        let config = ["config", "path", "--repo"];
+        let repo = query(&self.root, &config)?;
+        for ws in &self.workspaces {
+            let path = self.workspace(&ws.name)?;
+            ensure!(
+                query(path, &config)? == repo,
+                "{} belongs to another repository",
+                ws.name
+            );
+        }
+        for entry in std::fs::read_dir(&self.root)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() && entry.path().join(".jj").is_dir() {
+                ensure!(
+                    self.workspaces
+                        .iter()
+                        .any(|ws| ws.root.as_ref() == Some(&entry.path())),
+                    "unregistered workspace: {}",
+                    entry.path().display()
+                );
+            }
+        }
+        Ok(())
+    }
+
+    pub fn list(&self, json: bool) -> Result<()> {
+        if json {
+            println!("{}", serde_json::to_string(&self.workspaces)?);
+        } else {
+            for ws in &self.workspaces {
+                let current = if ws.current { "*" } else { " " };
+                let path = ws.root.as_deref().unwrap_or(Path::new("-"));
+                let state = ws.problem.as_deref().unwrap_or(if ws.conflict {
+                    "conflict"
+                } else if ws.empty {
+                    "empty"
+                } else {
+                    "changed"
+                });
+                println!(
+                    "{current} {}\t{:.12}\t{state}\t{}",
+                    ws.name,
+                    ws.change,
+                    path.display()
+                );
+            }
+        }
+        Ok(())
+    }
+}

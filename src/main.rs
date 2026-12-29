@@ -1,0 +1,99 @@
+mod project;
+mod setup;
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use anyhow::{Context, Result, ensure};
+use clap::{Parser, Subcommand};
+use project::Project;
+
+#[derive(Parser)]
+#[command(
+    name = "jw",
+    version,
+    about = "Manage Jujutsu workspaces from a single project root"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Clone a Git repository into a new managed project
+    Clone {
+        source: String,
+        directory: Option<PathBuf>,
+    },
+    /// Print the current workspace, a named workspace, or the project root
+    Root {
+        #[arg(long, conflicts_with = "name")]
+        project: bool,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// List recorded workspace state without snapshotting edits
+    #[command(visible_alias = "ls")]
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check the managed layout without making repairs
+    Doctor,
+}
+
+fn jj(dir: &Path) -> Command {
+    let mut cmd = Command::new("jj");
+    cmd.current_dir(dir)
+        .args(["--no-pager", "--color", "never"]);
+    cmd
+}
+
+fn query(dir: &Path, args: &[&str]) -> Result<String> {
+    let output = jj(dir)
+        .arg("--ignore-working-copy")
+        .args(args)
+        .stderr(Stdio::inherit())
+        .output()
+        .context("could not run jj")?;
+    ensure!(
+        output.status.success(),
+        "jj {} failed in {}",
+        args[0],
+        dir.display()
+    );
+    let mut text = String::from_utf8(output.stdout)?;
+    if text.ends_with('\n') {
+        text.pop();
+    }
+    Ok(text)
+}
+
+fn main() -> Result<()> {
+    match Cli::parse().command {
+        Action::Clone { source, directory } => setup::clone(&source, directory)?,
+        Action::Root { project, name } => {
+            let layout = Project::discover()?;
+            let path = if project {
+                &layout.root
+            } else if let Some(name) = name {
+                layout.workspace(&name)?
+            } else {
+                &layout.caller
+            };
+            println!("{}", path.display());
+        }
+        Action::List { json } => Project::discover()?.list(json)?,
+        Action::Doctor => {
+            let layout = Project::discover()?;
+            layout.check()?;
+            ensure!(
+                setup::alias_is_installed(&layout.root)?,
+                "aliases.ws is missing or conflicts with jj ws"
+            );
+            println!("Healthy project: {}", layout.root.display());
+        }
+    }
+    Ok(())
+}
