@@ -234,3 +234,121 @@ fn clone_refuses_existing_destinations_and_unresolved_trunk() {
     assert!(home.join("empty/.jj").exists());
     assert!(!home.join("empty/trunk").exists());
 }
+
+#[test]
+fn daily_workflow_uses_the_project_root_and_snapshots_only_on_status() {
+    let repo = Repo::with_history();
+    repo.run(".", "jw", &["clone", "upstream", "p"]);
+    let root = repo.0.path().join("p").canonicalize().unwrap();
+    let path = repo.run("p/trunk", "jw", &["add", "auth", "--fetch"]);
+    assert_eq!(Path::new(&path), root.join("auth"));
+    assert!(root.join("auth/.git").is_file());
+    fs::write(root.join("auth/file"), "edit").unwrap();
+    repo.refuse("p", &["st", "auth", "--tui"], "interactive terminal");
+    let rows: Vec<Value> = serde_json::from_str(&repo.run("p", "jw", &["ls", "--json"])).unwrap();
+    assert_eq!(
+        rows.iter().find(|row| row["name"] == "auth").unwrap()["empty"],
+        true
+    );
+    assert!(repo.run("p", "jw", &["st", "auth"]).contains("file"));
+    repo.run("p", "jw", &["add", "stack", "-r", "auth@"]);
+    assert_eq!(fs::read_to_string(root.join("stack/file")).unwrap(), "edit");
+    assert_eq!(repo.run("p/stack", "jj", &["ws", "switch", "auth"]), path);
+    repo.run("p/auth", "jw", &["add", "other"]);
+    assert_eq!(
+        fs::read_to_string(root.join("other/file")).unwrap(),
+        "hello"
+    );
+    for args in [
+        vec!["add", "../escape"],
+        vec!["add", "auth"],
+        vec!["add", "jj-ws-root"],
+        vec!["add", "oops", "-r", "all()"],
+        vec!["add", "oops", "-r", "@"],
+        vec!["switch", "unknown"],
+    ] {
+        let out = repo.invoke("p", "jw", &args);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+    }
+    assert!(!root.join("oops").exists());
+    assert!(!repo.0.path().join("escape").exists());
+}
+
+#[test]
+fn hooks_receive_the_selected_path_and_cannot_redirect_add() {
+    let repo = Repo::with_history();
+    repo.run(".", "jw", &["clone", "upstream", "p"]);
+    repo.run(
+        "p",
+        "jj",
+        &[
+            "config",
+            "set",
+            "--repo",
+            "jj-ws.after-add",
+            r#"["sh","-c","echo $JW_NAME; echo $JW_PATH > ../created"]"#,
+        ],
+    );
+    let path = repo.run("p", "jw", &["add", "task"]);
+    assert_eq!(
+        fs::read_to_string(repo.0.path().join("p/created"))
+            .unwrap()
+            .trim(),
+        path
+    );
+    repo.run(
+        "p",
+        "jj",
+        &[
+            "config",
+            "set",
+            "--repo",
+            "jj-ws.before-add",
+            r#"["sh","-c","mkdir \"$JW_PATH\""]"#,
+        ],
+    );
+    let out = repo.invoke("p", "jw", &["add", "occupied"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("occupied"));
+    assert!(!repo.0.path().join("p/occupied/.jj").exists());
+}
+
+impl Repo {
+    fn managed() -> Self {
+        let repo = Repo::with_history();
+        repo.run(".", "jw", &["clone", "upstream", "p"]);
+        repo
+    }
+
+    fn refuse(&self, dir: &str, args: &[&str], reason: &str) {
+        let out = self.invoke(dir, "jw", args);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(reason),
+            "{args:?}: {out:?}"
+        );
+    }
+}
+#[test]
+fn concurrent_adds_reserve_only_one_checkout_and_reject_symlinks() {
+    let repo = Repo::managed();
+    let root = repo.0.path().join("p");
+    fs::create_dir(root.join("trunk/nested")).unwrap();
+    std::os::unix::fs::symlink("missing", root.join("redirect")).unwrap();
+    repo.refuse("p", &["add", "redirect"], "exists");
+    let (a, b) = std::thread::scope(|s| {
+        let first = s.spawn(|| repo.invoke("p/trunk/nested", "jw", &["add", "duplicate"]));
+        let second = repo.invoke("p", "jw", &["add", "duplicate"]);
+        (first.join().unwrap(), second)
+    });
+    assert_ne!(a.status.success(), b.status.success(), "{a:?} {b:?}");
+    let failed = if a.status.success() { b } else { a };
+    assert!(
+        String::from_utf8_lossy(&failed.stderr).contains("duplicate"),
+        "{failed:?}"
+    );
+    repo.run("p", "jw", &["doctor"]);
+    assert_eq!(
+        fs::read_to_string(root.join("duplicate/file")).unwrap(),
+        "hello"
+    );
+}

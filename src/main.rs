@@ -1,6 +1,7 @@
 mod project;
 mod setup;
 mod ui;
+mod work;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -26,6 +27,25 @@ enum Action {
     Clone {
         source: String,
         directory: Option<PathBuf>,
+    },
+    /// Create a colocated workspace on trunk() or a single parent revision
+    Add {
+        name: Option<String>,
+        #[arg(short = 'r', long)]
+        revision: Option<String>,
+        /// Fetch before resolving the parent
+        #[arg(long)]
+        fetch: bool,
+    },
+    /// Print a workspace path, prompting with skim if no name is given
+    Switch { name: Option<String> },
+    /// Snapshot and show live changes in one workspace or all workspaces
+    #[command(visible_alias = "st")]
+    Status {
+        name: Option<String>,
+        /// Browse refreshed workspaces in the terminal
+        #[arg(short, long)]
+        tui: bool,
     },
     /// Print the current workspace, a named workspace, or the project root
     Root {
@@ -78,6 +98,13 @@ fn query(dir: &Path, args: &[&str]) -> Result<String> {
 fn main() -> Result<()> {
     match Cli::parse().command {
         Action::Clone { source, directory } => setup::clone(&source, directory)?,
+        Action::Add {
+            name,
+            revision,
+            fetch,
+        } => work::add(name, revision, fetch)?,
+        Action::Switch { name } => work::switch(name)?,
+        Action::Status { name, tui } => work::status(name, tui)?,
         Action::Root { project, name } => {
             let layout = Project::discover()?;
             let path = if project {
@@ -92,7 +119,8 @@ fn main() -> Result<()> {
         Action::List { json, tui } => {
             let layout = Project::discover()?;
             if tui {
-                ui::browse(layout)?;
+                ui::require_tui()?;
+                ui::browse(layout, &[])?;
             } else {
                 layout.list(json)?;
             }

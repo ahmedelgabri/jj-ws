@@ -26,7 +26,7 @@ pub fn clone(source: &str, directory: Option<PathBuf>) -> Result<()> {
         dest.file_name().is_some(),
         "specify a new project directory"
     );
-    // Reserve the destination: jj itself accepts existing empty directories.
+    // `jj git clone` accepts existing empty directories.
     fs::create_dir(&dest).with_context(|| format!("cannot create {}", dest.display()))?;
     let status = jj(Path::new("."))
         .args(["git", "clone", "--no-colocate", "--", source])
@@ -49,7 +49,7 @@ pub fn clone(source: &str, directory: Option<PathBuf>) -> Result<()> {
     Ok(())
 }
 
-fn run(root: &Path, args: &[&str]) -> Result<()> {
+pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     let status = jj(root)
         .arg("--quiet")
         .args(args)
@@ -59,25 +59,11 @@ fn run(root: &Path, args: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn prepare(root: &Path) -> Result<()> {
+pub fn prepare(root: &Path) -> Result<()> {
     let base = trunk(root)?;
     run(root, &["workspace", "rename", RESERVED])?;
     run(root, &["sparse", "set", "--clear"])?;
-    run(
-        root,
-        &[
-            "workspace",
-            "add",
-            "--sparse-patterns",
-            "full",
-            "--colocate",
-            "--name",
-            "trunk",
-            "-r",
-            &base,
-            "./trunk",
-        ],
-    )?;
+    crate::work::create(root, "trunk", &base)?;
     let reference = root.join("trunk");
     let parent = query(
         &reference,
@@ -92,7 +78,7 @@ fn prepare(root: &Path) -> Result<()> {
     install_skills(root)
 }
 
-fn configure(root: &Path) -> Result<()> {
+pub fn configure(root: &Path) -> Result<()> {
     match alias(root)?.as_str() {
         "" => run(root, &["config", "set", "--repo", "aliases.ws", ALIAS])?,
         ALIAS => (),

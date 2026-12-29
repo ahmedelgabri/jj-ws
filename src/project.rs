@@ -49,20 +49,30 @@ pub struct Project {
 }
 
 pub fn trunk(dir: &Path) -> Result<String> {
+    resolve(dir, "trunk()")
+}
+
+pub fn resolve(dir: &Path, revision: &str) -> Result<String> {
+    ensure!(
+        revision != "@",
+        "use NAME@ instead of the inactive root's @"
+    );
     let id = query(
         dir,
         &[
             "log",
             "--no-graph",
             "-r",
-            "trunk()",
+            revision,
             "-T",
-            r#"if(!root && !conflict, commit_id, "invalid") ++ "\n""#,
+            r#"if(!conflict, commit_id, "invalid") ++ "\n""#,
         ],
     )?;
     ensure!(
-        !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit()),
-        "trunk() must resolve to one non-root, conflict-free commit; check the remote default bookmark"
+        !id.is_empty()
+            && id.bytes().all(|b| b.is_ascii_hexdigit())
+            && (revision == "root()" || id.bytes().any(|b| b != b'0')),
+        "{revision} must resolve to one non-root, conflict-free commit; check the remote default bookmark"
     );
     Ok(id)
 }
@@ -109,8 +119,7 @@ impl Project {
                 caller.parent().context("missing project parent")?
             }
         };
-        // A forgotten child also has no current workspace. Its siblings must not
-        // be mistaken for children of a new management root.
+        // A forgotten child also has no current workspace.
         let reference = root.join("trunk");
         ensure!(
             workspaces
@@ -155,6 +164,41 @@ impl Project {
     }
 
     pub fn check(&self) -> Result<()> {
+        self.check_layout()?;
+        trunk(&self.root)?;
+        self.workspace("trunk")?;
+        Ok(())
+    }
+
+    pub fn verified(&self, name: &str) -> Result<&Path> {
+        let path = self.workspace(name)?;
+        let config = ["config", "path", "--repo"];
+        ensure!(
+            !path.join(".jj").is_symlink() && query(path, &config)? == query(&self.root, &config)?,
+            "{name} belongs to another repository"
+        );
+        let current = query(
+            path,
+            &[
+                "workspace",
+                "list",
+                "-T",
+                "if(current_workspace, json(name))",
+            ],
+        )?;
+        ensure!(
+            current == serde_json::to_string(name)?,
+            "incorrect workspace identity at {}",
+            path.display()
+        );
+        Ok(path)
+    }
+
+    pub fn check_layout(&self) -> Result<()> {
+        self.check_except(None)
+    }
+
+    pub fn check_root(&self) -> Result<()> {
         ensure!(
             !self
                 .workspaces
@@ -166,16 +210,15 @@ impl Project {
             query(&self.root, &["sparse", "list"])?.is_empty(),
             "root sparse patterns are not empty"
         );
-        trunk(&self.root)?;
-        let config = ["config", "path", "--repo"];
-        let repo = query(&self.root, &config)?;
+        Ok(())
+    }
+
+    pub fn check_except(&self, exception: Option<&str>) -> Result<()> {
+        self.check_root()?;
         for ws in &self.workspaces {
-            let path = self.workspace(&ws.name)?;
-            ensure!(
-                query(path, &config)? == repo,
-                "{} belongs to another repository",
-                ws.name
-            );
+            if Some(ws.name.as_str()) != exception {
+                self.verified(&ws.name)?;
+            }
         }
         for entry in std::fs::read_dir(&self.root)? {
             let entry = entry?;
