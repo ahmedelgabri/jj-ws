@@ -60,10 +60,19 @@ if one fails, earlier removals remain complete.
 
 ## Migration and recovery
 
-Run `jw migrate --dry-run` at the root of a clean, single-workspace jj repository
-on `trunk()`. Stop other writers, then run `jw migrate`. The repository must
-have a full checkout and its own Git store. Move ignored files out first.
-Allow space for a full copy in the sibling `PROJECT.jw-backup/` directory.
+Run `jw migrate --dry-run` at the repository root. The command detects the layout:
+
+- **Git only:** Check out the default branch at its recorded remote tip.
+  Migration uses `origin/HEAD` or the sole remote's HEAD without fetching.
+  With no remote, the only local branch becomes `trunk()`. If the choice is
+  ambiguous, initialize jj and configure `trunk()` first.
+- **Colocated or non-colocated jj:** Keep a single clean workspace based on
+  `trunk()`. Migration uses the existing jj repository and history.
+
+Use a full, clean checkout with its own Git store. Move ignored and untracked
+files out first. Stop other writers, then run `jw migrate`. Allow space for a
+full copy in the sibling `PROJECT.jw-backup/` directory. For Git-only projects,
+the backup is made before jj initialization and remains a plain Git repository.
 
 If conversion fails after backup, keep both directories. Move the incomplete
 project aside and restore `PROJECT.jw-backup/repository` to the original path.

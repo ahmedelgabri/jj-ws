@@ -43,7 +43,7 @@ enum Action {
         source: String,
         directory: Option<PathBuf>,
     },
-    /// Convert a clean, single-workspace jj repository on trunk(), keeping a backup
+    /// Convert a clean Git or jj checkout into a managed project, keeping a backup
     Migrate {
         #[command(flatten)]
         approval: Approval,
