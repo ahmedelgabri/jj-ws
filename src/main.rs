@@ -1,8 +1,8 @@
 mod extras;
 mod migrate;
-mod native;
 mod project;
 mod removal;
+mod repair;
 mod safety;
 mod setup;
 mod ui;
@@ -207,9 +207,9 @@ fn main() -> Result<()> {
         }
         Action::Remove { names, approval } => removal::remove(names, approval)?,
         Action::Update => work::update()?,
-        Action::Forget { name, approval } => native::forget(&name, approval)?,
-        Action::UpdateStale { name, approval } => native::update_stale(&name, approval)?,
-        Action::Rename { name, approval } => native::rename(&name, approval)?,
+        Action::Forget { name, approval } => repair::forget(&name, approval)?,
+        Action::UpdateStale { name, approval } => repair::update_stale(&name, approval)?,
+        Action::Rename { name, approval } => repair::rename(&name, approval)?,
         Action::Init {
             shell,
             no_jj_wrapper,

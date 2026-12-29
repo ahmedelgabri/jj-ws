@@ -671,7 +671,7 @@ fn shell_integration_changes_directory_only_on_switch() {
 }
 
 #[test]
-fn native_commands_do_not_bypass_layout_guards() {
+fn repair_commands_do_not_bypass_layout_guards() {
     let repo = Repo::managed();
     repo.run("p", "jw", &["add", "task"]);
     repo.refuse("p", &["forget", "task", "--force"], "missing");

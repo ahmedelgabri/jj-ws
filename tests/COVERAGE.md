@@ -14,16 +14,16 @@ The Bats column names files under `tests/e2e/` without the `.bats` suffix.
 | `migrate` | migrate, tty | Git and both jj layouts, first task after conversion, existing backup, dirty files, multiple workspaces, cancelled review, failure after backup |
 | `agent-skill --print --dir --replace` | setup, tty, workflows | Bundled content, two destinations, missing and modified copies, symlinks, replacement review |
 | `add [NAME] -r/--revision --fetch` | daily, update, tty, hooks | Parent selection, deliberate `root()`, invalid revsets, collisions, concurrent adds, local versus fetched bases, clean path output |
-| `switch [NAME]` | workflows, native, tty | Absolute paths, missing targets, selection, cancellation, shell directory changes |
+| `switch [NAME]` | workflows, repair, tty | Absolute paths, missing targets, selection, cancellation, shell directory changes |
 | `root [--project / --name NAME]` | setup | Nested callers after a move, named paths, incompatible flags |
 | `list` / `ls --json -t/--tui` | daily, workflows, tty | Recorded versus live state, current caller, missing paths, JSON and TUI exclusion, keyboard exit |
-| `status` / `st [NAME] -t/--tui` | daily, native, tty | Snapshot and descendant rebase, partial failures, live changes, navigation, headless refusal |
-| `remove` / `rm [NAME...]` | removal, hooks, native, tty, workflows | Protected targets, duplicates, ignored and stale files, symlinks, dependencies, multi-selection, cancellation, preflight and partial removal |
+| `status` / `st [NAME] -t/--tui` | daily, repair, tty | Snapshot and descendant rebase, partial failures, live changes, navigation, headless refusal |
+| `remove` / `rm [NAME...]` | removal, hooks, repair, tty, workflows | Protected targets, duplicates, ignored and stale files, symlinks, dependencies, multi-selection, cancellation, preflight and partial removal |
 | `update` / `u` | update | Fast-forward, no-op, dirty or dependent trunk, rewritten remote, fetch failure, untouched tasks |
-| `doctor` | setup, native | Root reactivation, alias conflict, missing and unregistered workspaces, repository opt-in |
-| `forget NAME` | native | Only missing registrations, moved files preserved |
-| `rename NAME` | native | Only repair a mismatch in the caller's directory |
-| `update-stale NAME` | native | Explicit repair after an external rewrite, no implicit repair during removal or preview |
+| `doctor` | setup, repair | Root reactivation, alias conflict, missing and unregistered workspaces, repository opt-in |
+| `forget NAME` | repair | Only missing registrations, moved files preserved |
+| `rename NAME` | repair | Only repair a mismatch in the caller's directory |
+| `update-stale NAME` | repair | Explicit repair after an external rewrite, no implicit repair during removal or preview |
 | `init SHELL [--no-jj-wrapper]` | workflows | Bash, Zsh, Fish, failed switches, unwrapped `jj ws` path output |
 | `completion SHELL` | workflows | Compare installed scripts with generated output and load them in all three shells |
 | `man DIRECTORY` | workflows | Installed pages, generated subcommands, refusal to overwrite a directory |
