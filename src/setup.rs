@@ -39,13 +39,22 @@ pub fn clone(source: &str, directory: Option<PathBuf>) -> Result<()> {
         dest.display()
     );
     let root = dest.canonicalize()?;
-    prepare(&root).with_context(|| format!("setup incomplete; clone kept at {}. Inspect with jj workspace list from that directory", root.display()))?;
+    crate::ui::progress("Setting up trunk and project skills", || prepare(&root))
+        .and_then(|()| configure(&root))
+        .with_context(|| format!(
+            "setup incomplete; clone kept at {}. Inspect with jj workspace list from that directory",
+            root.display()
+        ))?;
     println!("{}", root.display());
     Ok(())
 }
 
 fn run(root: &Path, args: &[&str]) -> Result<()> {
-    let status = jj(root).args(args).status().context("could not run jj")?;
+    let status = jj(root)
+        .arg("--quiet")
+        .args(args)
+        .status()
+        .context("could not run jj")?;
     ensure!(status.success(), "jj {} failed", args.join(" "));
     Ok(())
 }
@@ -80,7 +89,10 @@ fn prepare(root: &Path) -> Result<()> {
     );
     run(&reference, &["workspace", "forget", RESERVED])?;
     Project::inspect(root)?.check()?;
-    install_skills(root)?;
+    install_skills(root)
+}
+
+fn configure(root: &Path) -> Result<()> {
     match alias(root)?.as_str() {
         "" => run(root, &["config", "set", "--repo", "aliases.ws", ALIAS])?,
         ALIAS => (),

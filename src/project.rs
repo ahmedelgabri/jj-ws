@@ -14,22 +14,38 @@ const TEMPLATE: &str = r#"json({
 }) ++ "\n""#;
 
 #[derive(Deserialize, Serialize)]
-struct Workspace {
-    name: String,
-    root: Option<PathBuf>,
-    current: bool,
-    change: String,
-    commit: String,
-    empty: bool,
-    conflict: bool,
+pub struct Workspace {
+    pub name: String,
+    pub root: Option<PathBuf>,
+    pub current: bool,
+    pub change: String,
+    pub commit: String,
+    pub empty: bool,
+    pub conflict: bool,
     #[serde(default)]
-    problem: Option<String>,
+    pub problem: Option<String>,
+}
+
+impl Workspace {
+    pub fn state(&self) -> &str {
+        self.problem.as_deref().unwrap_or(if self.conflict {
+            "conflict"
+        } else if self.empty {
+            "empty"
+        } else {
+            "changed"
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        self.root.as_deref().unwrap_or(Path::new("-"))
+    }
 }
 
 pub struct Project {
     pub root: PathBuf,
     pub caller: PathBuf,
-    workspaces: Vec<Workspace>,
+    pub workspaces: Vec<Workspace>,
 }
 
 pub fn trunk(dir: &Path) -> Result<String> {
@@ -179,22 +195,17 @@ impl Project {
     pub fn list(&self, json: bool) -> Result<()> {
         if json {
             println!("{}", serde_json::to_string(&self.workspaces)?);
+        } else if crate::ui::interactive_output() {
+            crate::ui::summary(&self.workspaces);
         } else {
             for ws in &self.workspaces {
                 let current = if ws.current { "*" } else { " " };
-                let path = ws.root.as_deref().unwrap_or(Path::new("-"));
-                let state = ws.problem.as_deref().unwrap_or(if ws.conflict {
-                    "conflict"
-                } else if ws.empty {
-                    "empty"
-                } else {
-                    "changed"
-                });
                 println!(
-                    "{current} {}\t{:.12}\t{state}\t{}",
+                    "{current} {}\t{:.12}\t{}\t{}",
                     ws.name,
                     ws.change,
-                    path.display()
+                    ws.state(),
+                    ws.path().display()
                 );
             }
         }

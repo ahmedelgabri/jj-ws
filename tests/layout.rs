@@ -136,6 +136,29 @@ fn clone_creates_a_portable_project_with_an_inactive_root() {
 }
 
 #[test]
+fn scripts_receive_plain_output_and_never_enter_a_terminal_ui() {
+    let repo = Repo::with_history();
+    let root = repo.run(".", "jw", &["clone", "upstream", "project"]);
+    assert_eq!(
+        Path::new(&root),
+        repo.0.path().join("project").canonicalize().unwrap()
+    );
+    for args in [&["list"][..], &["list", "--json"], &["doctor"], &["root"]] {
+        let output = repo.invoke("project", "jw", args);
+        assert!(output.status.success(), "{output:?}");
+        assert!(!output.stdout.contains(&0x1b), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+    }
+    let output = repo.invoke("project", "jw", &["list", "--tui"]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("interactive terminal"),
+        "{output:?}"
+    );
+}
+
+#[test]
 fn a_forgotten_workspace_is_not_a_project_root() {
     let repo = Repo::with_history();
     fs::rename(

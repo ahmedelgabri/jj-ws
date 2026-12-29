@@ -1,5 +1,6 @@
 mod project;
 mod setup;
+mod ui;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -36,8 +37,12 @@ enum Action {
     /// List recorded workspace state without snapshotting edits
     #[command(visible_alias = "ls")]
     List {
+        /// Print machine-readable workspace records
         #[arg(long)]
         json: bool,
+        /// Browse workspace details in an interactive terminal
+        #[arg(short, long, conflicts_with = "json")]
+        tui: bool,
     },
     /// Check the managed layout without making repairs
     Doctor,
@@ -84,15 +89,25 @@ fn main() -> Result<()> {
             };
             println!("{}", path.display());
         }
-        Action::List { json } => Project::discover()?.list(json)?,
-        Action::Doctor => {
+        Action::List { json, tui } => {
             let layout = Project::discover()?;
-            layout.check()?;
-            ensure!(
-                setup::alias_is_installed(&layout.root)?,
-                "aliases.ws is missing or conflicts with jj ws"
-            );
-            println!("Healthy project: {}", layout.root.display());
+            if tui {
+                ui::browse(layout)?;
+            } else {
+                layout.list(json)?;
+            }
+        }
+        Action::Doctor => {
+            let root = ui::progress("Checking workspace paths and configuration", || {
+                let layout = Project::discover()?;
+                layout.check()?;
+                ensure!(
+                    setup::alias_is_installed(&layout.root)?,
+                    "aliases.ws is missing or conflicts with jj ws"
+                );
+                Ok(layout.root)
+            })?;
+            ui::healthy(&root);
         }
     }
     Ok(())
