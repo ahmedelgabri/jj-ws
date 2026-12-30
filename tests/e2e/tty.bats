@@ -19,6 +19,7 @@ terminal() {
 	clone_project
 	jw add alpha
 	terminal 0 jw list --tui -- 'Commit' q
+	[[ $output == *Workspace*Change*State* ]]
 	printf 'edited\n' >alpha/edited.txt
 	terminal 0 jw status --tui -- 'edited.txt' G 'trunk' $'\e'
 }
@@ -67,7 +68,7 @@ terminal() {
 @test "NO_COLOR suppresses colors and TERM=dumb refuses interactive screens" {
 	clone_project
 	run -0 python3 "$BATS_TEST_DIRNAME/terminal.py" 0 jw list --
-	[[ $output == *Workspace*trunk* && $output != *$'\e'* ]]
+	[[ $output == *Workspace*Change*State*trunk* && $output != *$'\e'* ]]
 	run -0 python3 "$BATS_TEST_DIRNAME/terminal.py" 1 env TERM=dumb jw list -t --
 	[[ $output == *"interactive terminal"* && $output != *$'\e'* ]]
 }

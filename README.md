@@ -205,7 +205,7 @@ if one fails, earlier removals remain complete.
 ### Check and update workspaces
 
 ```sh
-jw list             # Recorded workspace state
+jw list             # State at the last snapshot
 jw list --json      # Machine-readable output
 jw status           # Live changes across all workspaces
 jw status auth      # Live changes in one workspace
@@ -213,10 +213,11 @@ jw doctor           # Check the layout without repairing it
 jw update           # Fetch and refresh the reference workspace
 ```
 
-Workspaces share history, bookmarks, and operations. `jw list` does not
-snapshot edits. `jw status` runs `jj status` and can snapshot edits. For
-example, run `jw status auth` before using `auth@` as a parent if you want
-to include the latest edits.
+The `State` column in `jw list` shows the last snapshot known to jj.
+`empty` means the change matches its parent, not that the directory is empty.
+`jw list` does not snapshot edits. `jw status` runs `jj status` and can
+snapshot edits. To include the latest edits, run `jw status auth` before
+using `auth@` as a parent. Workspaces share history, bookmarks, and operations.
 
 Use `jw list -t` or `jw status -t` for an interactive view. Move with `j`/`k`
 or the arrow keys, jump to either end with `g`/`G`, and quit with `q`.

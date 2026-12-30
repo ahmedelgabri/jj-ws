@@ -43,6 +43,8 @@ fn paint(text: &str, color: Color) -> String {
     }
 }
 
+const STATE_HEADER: &str = "State";
+
 fn state_color(ws: &Workspace) -> Color {
     if ws.problem.is_some() || ws.conflict {
         Color::LightRed
@@ -82,7 +84,7 @@ pub fn summary(workspaces: &[Workspace]) {
         .map(|ws| ws.state().len())
         .max()
         .unwrap_or_default()
-        .max(8);
+        .max(STATE_HEADER.len());
     let columns = ratatui::crossterm::terminal::size().map_or(80, |(cols, _)| usize::from(cols));
     let show_paths = workspaces.iter().all(|ws| {
         width + state_width + 18 + Line::from(ws.path().to_string_lossy()).width() <= columns
@@ -90,7 +92,7 @@ pub fn summary(workspaces: &[Workspace]) {
     let path_header = if show_paths { "  Path" } else { "" };
     let header = format!(
         "{:width$}  {:12}  {:state_width$}{path_header}",
-        "  Workspace", "Change", "Recorded"
+        "  Workspace", "Change", STATE_HEADER
     );
     println!("{}", paint(&header, Color::DarkGray));
     for ws in workspaces {
@@ -207,7 +209,7 @@ fn draw(
     let title = format!(" jw  /  {heading} ({}) ", project.workspaces.len());
     let list = Table::new(rows, [Min(8), Length(12), Length(16)])
         .block(Block::bordered().title(title.bold()).border_style(accent))
-        .header(Row::new(["  Workspace", "Change", "Recorded"]).bold())
+        .header(Row::new(["  Workspace", "Change", STATE_HEADER]).bold())
         .highlight_symbol("› ")
         .row_highlight_style(Style::new().reversed());
     frame.render_stateful_widget(list, table, selection);

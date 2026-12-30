@@ -88,7 +88,9 @@ enum Action {
         #[arg(long)]
         name: Option<String>,
     },
-    /// List recorded workspace state without snapshotting edits
+    /// List workspaces without snapshotting edits
+    ///
+    /// State reflects the last snapshot known to jj. Use `jw status` to include live edits.
     #[command(visible_alias = "ls")]
     List {
         /// Print machine-readable workspace records
