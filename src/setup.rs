@@ -171,22 +171,20 @@ fn install_skills(
             Err(err) => return Err(err).with_context(|| format!("cannot read {}", path.display())),
         }
     }
-    if approval.dry_run {
-        for path in &missing {
-            println!("Install {}", path.display());
-        }
+    if missing.is_empty() && modified.is_empty() {
+        return Ok(());
     }
-    if !modified.is_empty() {
-        let targets = modified
+    if approval.dry_run || !modified.is_empty() {
+        let installs = missing
             .iter()
-            .map(|(path, _)| path.display().to_string())
-            .collect::<Vec<_>>();
-        if !approval.authorize("Replace modified skills", &targets)? {
+            .map(|path| format!("Install {}", path.display()));
+        let replacements = modified
+            .iter()
+            .map(|(path, _)| format!("Replace {}", path.display()));
+        let steps = installs.chain(replacements).collect::<Vec<_>>();
+        if !approval.authorize("Update agent skills", &steps)? {
             return Ok(());
         }
-    }
-    if approval.dry_run {
-        return Ok(());
     }
     for (path, previous) in modified {
         check_skill_path(&path)?;

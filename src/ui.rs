@@ -36,7 +36,7 @@ pub fn progress<T>(message: &'static str, task: impl FnOnce() -> Result<T>) -> R
 
 fn paint(text: &str, color: Color) -> String {
     use ratatui::crossterm::style::Stylize;
-    if color_enabled() {
+    if interactive_output() && color_enabled() {
         text.with(color.into_crossterm()).to_string()
     } else {
         text.to_owned()
@@ -44,6 +44,14 @@ fn paint(text: &str, color: Color) -> String {
 }
 
 const STATE_HEADER: &str = "State";
+
+fn tint(color: Color) -> Style {
+    if color_enabled() {
+        Style::new().fg(color)
+    } else {
+        Style::new()
+    }
+}
 
 fn state_color(ws: &Workspace) -> Color {
     if ws.problem.is_some() || ws.conflict {
@@ -180,13 +188,6 @@ fn draw(
         frame.render_widget("q  quit  ·  resize to 40×9", area);
         return;
     }
-    let tint = |color| {
-        if color_enabled() {
-            Style::new().fg(color)
-        } else {
-            Style::new()
-        }
-    };
     let accent = tint(Color::LightCyan);
     let height = if reports.is_empty() {
         4
@@ -347,11 +348,84 @@ pub fn pick(label: &str, choices: Vec<(String, String)>, multi: bool) -> Result<
         .collect()
 }
 
-pub fn confirm(action: &str, targets: &[String]) -> Result<()> {
+pub struct Plan<'a> {
+    pub title: &'a str,
+    pub paths: &'a [(&'a str, &'a Path)],
+    pub steps: &'a [String],
+    pub warning: Option<&'a str>,
+    pub preview_note: &'a str,
+}
+
+impl<'a> Plan<'a> {
+    pub fn new(title: &'a str, steps: &'a [String]) -> Self {
+        Self {
+            title,
+            steps,
+            paths: &[],
+            warning: None,
+            preview_note: "No changes made.",
+        }
+    }
+
+    fn lines(&self) -> Vec<Line<'_>> {
+        let mut lines = Vec::new();
+        for (label, path) in self.paths {
+            lines.push(Line::from(vec![
+                format!("  {label:<11}").set_style(tint(Color::DarkGray)),
+                path.to_string_lossy()
+                    .escape_debug()
+                    .to_string()
+                    .set_style(tint(Color::LightCyan)),
+            ]));
+        }
+        if !self.paths.is_empty() {
+            lines.push(Line::default());
+        }
+        for (i, step) in self.steps.iter().enumerate() {
+            lines.push(Line::from(vec![
+                format!("  {}. ", i + 1).set_style(tint(Color::LightCyan)),
+                step.escape_debug().to_string().into(),
+            ]));
+        }
+        if let Some(warning) = self.warning {
+            lines.push(Line::default());
+            lines.push(Line::from(format!("  ⚠ {warning}")).style(tint(Color::Yellow)));
+        }
+        lines
+    }
+
+    pub fn preview(&self) {
+        println!(
+            "{}  ·  {}\n",
+            paint(self.title, Color::LightCyan),
+            paint("DRY RUN", Color::Yellow)
+        );
+        for line in self.lines() {
+            for span in line.spans {
+                if let Some(color) = span.style.fg.or(line.style.fg) {
+                    print!("{}", paint(&span.content, color));
+                } else {
+                    print!("{}", span.content);
+                }
+            }
+            println!();
+        }
+        println!("  {}", paint(self.preview_note, Color::Green));
+    }
+}
+
+pub fn confirm(plan: &Plan) -> Result<()> {
     ensure!(
         interactive_output() && io::stdin().is_terminal() && io::stderr().is_terminal(),
         "confirmation requires an interactive terminal; preview with --dry-run or use --force with explicit targets"
     );
+    let accent = tint(Color::LightCyan);
+    let border = Block::bordered()
+        .border_style(accent)
+        .title(format!(" {} ", plan.title).set_style(accent));
+    let panel = Paragraph::new(plan.lines())
+        .wrap(Wrap { trim: false })
+        .block(border);
     let result = ratatui::try_init().and_then(|mut terminal| {
         let mut offset = 0u16;
         loop {
@@ -359,39 +433,28 @@ pub fn confirm(action: &str, targets: &[String]) -> Result<()> {
             let mut can_confirm = false;
             terminal.draw(|frame| {
                 use Constraint::{Length, Min};
-                let [body, footer] = Layout::vertical([Min(1), Length(1)]).areas(frame.area());
-                if body.width < 40 || body.height < 4 {
-                    frame.render_widget("Resize to review; Esc cancels", body);
+                let area = frame.area();
+                if area.width < 40 || area.height < 5 {
+                    frame.render_widget("Resize to review; Esc cancels", area);
                     return;
                 }
-                let border = if color_enabled() {
-                    Style::new().yellow()
-                } else {
-                    Style::new()
-                };
-                let lines = targets
-                    .iter()
-                    .map(|t| Line::from(t.escape_debug().to_string()))
-                    .collect::<Vec<_>>();
-                let panel = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
-                    Block::bordered()
-                        .border_style(border)
-                        .title(format!(" {action} ")),
-                );
-                let Ok(height) = u16::try_from(panel.line_count(body.width)) else {
-                    frame.render_widget("Too many targets to review; Esc cancels", body);
+                let Ok(height) = u16::try_from(panel.line_count(area.width)) else {
+                    frame.render_widget("Too many targets to review; Esc cancels", area);
                     return;
                 };
+                let [body, footer, _] =
+                    Layout::vertical([Length(height.min(area.height - 1)), Length(1), Min(0)])
+                        .areas(area);
                 last = height.saturating_sub(body.height);
                 offset = offset.min(last);
-                frame.render_widget(panel.scroll((offset, 0)), body);
+                frame.render_widget(panel.clone().scroll((offset, 0)), body);
                 can_confirm = offset == last;
                 let keys = if can_confirm {
                     " y confirm   Enter / Esc cancel"
                 } else {
                     " ↓ review all   Esc cancel"
                 };
-                frame.render_widget(keys, footer);
+                frame.render_widget(Line::from(keys).style(accent), footer);
             })?;
             let Some(key) = event::read()?.as_key_press_event() else {
                 continue;

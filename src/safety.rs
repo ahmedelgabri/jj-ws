@@ -13,16 +13,17 @@ use crate::{Approval, jj, query, ui};
 
 impl Approval {
     pub fn authorize(self, action: &str, targets: &[String]) -> Result<bool> {
-        ensure!(!targets.is_empty(), "nothing selected");
+        self.authorize_plan(ui::Plan::new(action, targets))
+    }
+
+    pub fn authorize_plan(self, plan: ui::Plan) -> Result<bool> {
+        ensure!(!plan.steps.is_empty(), "nothing selected");
         if self.dry_run {
-            println!("{action}");
-            for target in targets {
-                println!("  {target}");
-            }
+            plan.preview();
             return Ok(false);
         }
         if !self.force {
-            ui::confirm(action, targets)?;
+            ui::confirm(&plan)?;
         }
         Ok(true)
     }

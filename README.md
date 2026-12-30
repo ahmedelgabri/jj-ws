@@ -10,7 +10,7 @@
 > [!WARNING]
 >
 > `jj-ws` is experimental. Back up your work before migrating a repository
-> or removing a workspace. Use `--dry-run` to review changes first.
+> or removing a workspace.
 
 Work on several Jujutsu changes at once, each in its own directory. Switch
 tasks without changing the files in the workspace you just left.
@@ -109,6 +109,11 @@ Completions are separate from [automatic directory switching](#switch-workspaces
 
 ## Usage
 
+When an action needs confirmation, `jw` shows the plan and the prompt
+together. Review all items, scrolling with ↓ if needed. Press `y` to proceed.
+Enter and Esc cancel. To print the plan and exit without making changes,
+use `--dry-run`.
+
 ### Clone a repository
 
 ```sh
@@ -127,7 +132,10 @@ in `trunk/`.
 
 ### Convert an existing repository
 
-Run `jw migrate --dry-run` at the repository root. The command detects the layout:
+**Migration is experimental.** Use a full, clean checkout with its own Git
+store. Move ignored and untracked files out first and stop other writers.
+Run `jw migrate` at the repository root to review the paths and steps before
+confirming.
 
 - **Git only:** Check out the default branch at its recorded remote tip.
   Migration uses `origin/HEAD` or the sole remote's HEAD without fetching.
@@ -136,10 +144,9 @@ Run `jw migrate --dry-run` at the repository root. The command detects the layou
 - **Colocated or non-colocated jj:** Keep a single clean workspace based on
   `trunk()`. Migration uses the existing jj repository and history.
 
-Use a full, clean checkout with its own Git store. Move ignored and untracked
-files out first. Stop other writers, then run `jw migrate`. Allow space for a
-full copy in the sibling `PROJECT.jw-backup/` directory. For Git-only projects,
-the backup is made before jj initialization and remains a plain Git repository.
+Allow space for a full copy in the sibling `PROJECT.jw-backup/` directory.
+For Git-only projects, the backup is made before jj initialization and
+remains a plain Git repository.
 
 See [Recovery](#recovery) if conversion or setup stops early.
 
@@ -188,7 +195,6 @@ Reload your shell and run `jw switch auth`. If another tool already wraps
 Stop writers first. File checks and deletion are not atomic.
 
 ```sh
-jw rm review --dry-run
 jw rm review
 ```
 
@@ -198,9 +204,9 @@ It refuses unverified paths, nonempty changes, dependent changes, modified
 files, and extra files, including ignored ones. It does not delete bookmarks.
 A clean checkout can still be based on unpublished work. Check its parent.
 
-`--dry-run` makes no changes. `--force` skips confirmation only. Removal with
-`--force` requires explicit names. Multiple removals are not a transaction:
-if one fails, earlier removals remain complete.
+`--force` requires explicit names and skips confirmation, not safety checks.
+Multiple removals are not a transaction: if one fails, earlier removals
+remain complete.
 
 ### Check and update workspaces
 
@@ -231,7 +237,7 @@ previous base can fast-forward. It does not update task workspaces.
 | Command | Purpose |
 | --- | --- |
 | `clone SOURCE [DIRECTORY]` | Clone into a new managed project |
-| `migrate` | Convert a Git or jj checkout and keep a backup |
+| `migrate` | Convert a Git or jj checkout and keep a backup (experimental) |
 | `add [NAME]` | Create a workspace on a new change |
 | `switch [NAME]` | Select a workspace and print its path |
 | `root` | Print the workspace root, a named workspace with `--name`, or the project root with `--project` |

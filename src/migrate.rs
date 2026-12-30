@@ -260,7 +260,7 @@ pub fn migrate(approval: Approval) -> Result<()> {
         "backup path already exists: {}",
         dest.display()
     );
-    let mut steps = vec![format!("Back up {} to {}", root.display(), dest.display())];
+    let mut steps = vec!["Back up the repository".to_owned()];
     if let Layout::Git { branch, remote, .. } = &layout {
         let label = remote
             .as_ref()
@@ -274,14 +274,21 @@ pub fn migrate(approval: Approval) -> Result<()> {
         steps.push("Disable Git colocation at the root".to_owned());
     }
     steps.extend([
-        format!(
-            "Move the checkout to {} and deactivate the root",
-            root.join("trunk").display()
-        ),
+        "Move the checkout into trunk/".into(),
+        "Deactivate the root working copy".into(),
         "Install project skills and configure jj ws".into(),
     ]);
-    if !approval.authorize("Migrate project · stop other writers first", &steps)? {
-        println!("Live checkout checks pending. No backup or changes made.");
+    if !approval.authorize_plan(ui::Plan {
+        title: "Migration plan",
+        paths: &[
+            ("Project", &root),
+            ("Backup", &dest),
+            ("Workspace", &root.join("trunk")),
+        ],
+        steps: &steps,
+        warning: Some("Migration is experimental. Stop other writers before migrating."),
+        preview_note: "Live checkout checks pending. No backup or changes made.",
+    })? {
         return Ok(());
     }
     let recheck = || -> Result<()> {

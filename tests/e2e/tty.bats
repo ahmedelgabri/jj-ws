@@ -7,6 +7,11 @@ terminal() {
 	[[ $output == *$'\e[?1049h'*$'\e[?1049l'* ]]
 }
 
+approve() {
+	terminal 0 jw "$@" -- confirm y
+	[[ $output != *"DRY RUN"* && $output != *$'\e[?1049h'*$'\e[?1049h'* ]]
+}
+
 @test "interactive add and switch keep picker output out of captured paths" {
 	clone_project
 	terminal 0 bash -c 'jw add >../created' -- 'New workspace name' $'alpha\r' 'trunk()' $'\r'
@@ -73,19 +78,62 @@ terminal() {
 	[[ $output == *"interactive terminal"* && $output != *$'\e'* ]]
 }
 
-@test "Ctrl-C during migration review leaves a Git checkout untouched" {
+@test "migration dry runs show the plan without prompting or writing" {
 	cd upstream
+	run -0 python3 "$BATS_TEST_DIRNAME/terminal.py" 0 env -u NO_COLOR jw migrate -n --force --
+	[[ $output == *$'\e['*"Migration plan"*"DRY RUN"*Project*Backup*Workspace* ]]
+	[[ $output == *"$PWD/trunk"*"1. "*"Back up"*"Initialize jj"*experimental*pending* ]]
+	[[ $output != *confirm* && ! -e .jj && ! -e ../upstream.jw-backup ]]
+	run -0 python3 "$BATS_TEST_DIRNAME/terminal.py" 0 jw migrate -n --
+	[[ $output == *"Migration plan"*experimental* && $output != *$'\e'* ]]
+}
+
+@test "migration presents paths, steps, warning and confirmation in one review" {
+	cd upstream
+	approve migrate
+	[[ $output == *Migration*plan*Project*Backup*Workspace*'1.'*Back*up*experimental*confirm* ]]
+	[[ -f trunk/file && -d ../upstream.jw-backup/repository/.git ]]
+}
+
+@test "an incomplete or cancelled migration review leaves a Git checkout untouched" {
+	cd upstream
+	terminal 1 bash -c 'stty rows 8 && exec jw migrate' -- review y
+	[[ $output == *cancelled* && $output != *confirm* && ! -e .jj && ! -e ../upstream.jw-backup ]]
 	terminal 1 jw migrate -- confirm $'\x03'
 	[[ $output == *cancelled* && ! -e .jj && ! -e ../upstream.jw-backup ]]
 	[[ -z $(git status --porcelain) ]]
 }
 
-@test "skill replacement requires its own affirmative answer" {
+@test "one review covers both missing and modified skills" {
 	clone_project
-	local skill=.agents/skills/jj-ws/SKILL.md
+	local skill=.agents/skills/jj-ws/SKILL.md missing=.claude/skills/jj-ws/SKILL.md
+	rm "$missing"
 	printf 'custom\n' >"$skill"
 	terminal 1 jw agent-skill --replace -- confirm $'\e'
-	[[ $(<"$skill") == custom ]]
-	terminal 0 jw agent-skill --replace -- confirm y
+	[[ $(<"$skill") == custom && ! -e $missing ]]
+	approve agent-skill --replace
+	[[ $output == *Install*"$missing"*Replace*"$skill"*confirm* ]]
 	jw agent-skill --print | cmp - "$skill"
+	cmp "$skill" "$missing"
+}
+
+@test "each workspace repair needs only the confirmation shown with its target" {
+	clone_project
+	jw add task
+	(
+		cd task
+		jj --quiet workspace rename wrong
+		approve rename task
+		[[ $output == *wrong*task*confirm* ]]
+	)
+	printf 'edit\n' >task/file
+	jw status task
+	jj --quiet restore --from 'trunk()' --into task@
+	approve update-stale task
+	[[ $output == *Update*stale*project/task*confirm* ]]
+	cmp task/file trunk/file
+	mv task ../moved
+	approve forget task
+	[[ $output == *Forget*project/task*confirm* && -f ../moved/file ]]
+	jw doctor
 }

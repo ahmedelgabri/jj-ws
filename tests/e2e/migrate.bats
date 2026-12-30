@@ -6,6 +6,7 @@ migrate_project() {
 	cd 'old project' || return
 	run -0 --separate-stderr jw migrate --dry-run
 	[[ $output == *"$PWD/trunk"* && ! -e $PWD.jw-backup ]]
+	[[ $output == *experimental*pending* && $output != *$'\e'* && -z $stderr ]]
 	run -0 --separate-stderr jw migrate --force
 	[[ $output == "$PWD" && $stderr == *"Backup: $PWD.jw-backup"* ]]
 

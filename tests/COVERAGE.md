@@ -38,8 +38,8 @@ The Bats column names files under `tests/e2e/` without the `.bats` suffix.
 - `hooks.bats` and `removal.bats` check hook order, context, output routing,
   vetoes, changes after approval, and failures after a completed operation.
 - `tty.bats` checks `NO_COLOR`, `TERM=dumb`, narrow terminals, cancellation,
-  explicit confirmation and alternate-screen restoration. `workflows.bats`
-  checks exit status, stdout and stderr separately for scripts.
+  one confirmation per action, and alternate-screen restoration.
+  `workflows.bats` checks exit status, stdout and stderr separately for scripts.
 - Rust also verifies backup restoration, commit identity, operation history,
   preservation of unpublished work, and both shell wrappers on successful
   switches. The Bats suite does not repeat every repository assertion.

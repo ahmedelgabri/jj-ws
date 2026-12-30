@@ -44,8 +44,11 @@ pub fn remove(mut names: Vec<String>, approval: Approval) -> Result<()> {
         ));
         targets.push((name, path, checkout));
     }
-    if !approval.authorize("Delete workspace directories and files", &review)? {
-        println!("Live checkout checks pending. Stop other writers before removal.");
+    if !approval.authorize_plan(ui::Plan {
+        warning: Some("Stop other writers before removal."),
+        preview_note: "Live checkout checks pending. No changes made.",
+        ..ui::Plan::new("Delete workspace directories and files", &review)
+    })? {
         return Ok(());
     }
     for (_, path, checkout) in &targets {
