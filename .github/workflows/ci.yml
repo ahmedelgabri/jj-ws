@@ -41,11 +41,13 @@ jobs:
           nix develop -c actionlint .github/workflows/*.yml
           nix develop -c zizmor .github/workflows
 
-      - name: Check Rust formatting and lints
+      - name: Check Rust formatting with rustfmt
         if: matrix.runner == 'ubuntu-latest'
-        run: |
-          nix develop -c cargo fmt --check
-          nix develop -c cargo clippy --locked --all-targets -- -D warnings
+        run: nix develop -c cargo fmt --all --check
+
+      - name: Run Clippy
+        if: matrix.runner == 'ubuntu-latest'
+        run: nix develop -c cargo clippy --locked --all-targets -- -D warnings
 
       - name: Build and run Rust and Bats tests
         run: nix flake check -L

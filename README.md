@@ -312,6 +312,7 @@ and real pseudo-terminals for the pickers and dashboards. See the
 [coverage matrix](tests/COVERAGE.md) for tested scenarios and limits.
 
 ```sh
+nix develop -c cargo fmt --all --check
 nix develop -c cargo test --locked
 nix develop -c cargo clippy --locked --all-targets -- -D warnings
 nix flake check
