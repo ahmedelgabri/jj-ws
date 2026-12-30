@@ -37,6 +37,21 @@ impl Workspace {
         })
     }
 
+    fn path_problem(&self, root: &Path) -> Result<Option<&'static str>> {
+        Ok(match &self.root {
+            None => Some("no recorded path"),
+            Some(path)
+                if path.parent() != Some(root) || path.file_name() != Some(self.name.as_ref()) =>
+            {
+                Some("unexpected path")
+            }
+            Some(path) if path.is_symlink() => Some("symlinked workspace"),
+            Some(path) if !path.try_exists()? => Some("missing workspace"),
+            Some(path) if !path.join(".jj").is_dir() => Some("missing .jj directory"),
+            _ => None,
+        })
+    }
+
     pub fn path(&self) -> &Path {
         self.root.as_deref().unwrap_or(Path::new("-"))
     }
@@ -129,20 +144,7 @@ impl Project {
             reference.display()
         );
         for ws in &mut workspaces {
-            let problem = match &ws.root {
-                None => Some("no recorded path"),
-                Some(path)
-                    if path.parent() != Some(root)
-                        || path.file_name() != Some(ws.name.as_ref()) =>
-                {
-                    Some("unexpected path")
-                }
-                Some(path) if path.is_symlink() => Some("symlinked workspace"),
-                Some(path) if !path.try_exists()? => Some("missing workspace"),
-                Some(path) if !path.join(".jj").is_dir() => Some("missing .jj directory"),
-                _ => None,
-            };
-            ws.problem = problem.map(str::to_owned);
+            ws.problem = ws.path_problem(root)?.map(str::to_owned);
         }
         Ok(Self {
             root: root.to_owned(),

@@ -1,4 +1,39 @@
-use clap::{Command, ValueEnum};
+use std::path::PathBuf;
+
+use anyhow::Result;
+use clap::{Command, CommandFactory, Subcommand, ValueEnum};
+
+#[derive(Subcommand)]
+pub enum Action {
+    /// Print shell functions so switch can change the parent directory
+    Init {
+        shell: Shell,
+        /// Wrap only jw, leaving the jj command alone
+        #[arg(long)]
+        no_jj_wrapper: bool,
+    },
+    /// Print shell completions
+    Completion { shell: Shell },
+    /// Generate man pages in a new directory
+    Man { directory: PathBuf },
+}
+
+impl Action {
+    pub fn run(self) -> Result<()> {
+        match self {
+            Self::Init {
+                shell,
+                no_jj_wrapper,
+            } => shell.init(no_jj_wrapper),
+            Self::Completion { shell } => shell.completion(crate::Cli::command()),
+            Self::Man { directory } => {
+                std::fs::create_dir(&directory)?;
+                clap_mangen::generate_to(crate::Cli::command(), directory)?;
+            }
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Copy, ValueEnum)]
 pub enum Shell {
@@ -8,7 +43,7 @@ pub enum Shell {
 }
 
 impl Shell {
-    pub fn completion(self, mut cli: Command) {
+    fn completion(self, mut cli: Command) {
         use clap_complete::Shell as Generator;
         let shell = match self {
             Self::Bash => Generator::Bash,
@@ -18,7 +53,7 @@ impl Shell {
         clap_complete::generate(shell, &mut cli, "jw", &mut std::io::stdout());
     }
 
-    pub fn init(self, no_jj_wrapper: bool) {
+    fn init(self, no_jj_wrapper: bool) {
         let (jw, jj) = match self {
             Self::Bash | Self::Zsh => (POSIX, POSIX_JJ),
             Self::Fish => (FISH, FISH_JJ),

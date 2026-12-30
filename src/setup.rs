@@ -186,6 +186,10 @@ fn install_skills(
             return Ok(());
         }
     }
+    write_skills(missing, modified)
+}
+
+fn write_skills(missing: Vec<PathBuf>, modified: Vec<(PathBuf, Vec<u8>)>) -> Result<()> {
     for (path, previous) in modified {
         check_skill_path(&path)?;
         ensure!(fs::read(&path)? == previous, "skill changed during review");

@@ -162,17 +162,23 @@ fn browse_loop(
             KeyCode::PageUp => offset = offset.saturating_sub(3),
             KeyCode::Esc | KeyCode::Char('q') => break,
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => break,
-            KeyCode::Up | KeyCode::Char('k') => selection.select_previous(),
-            KeyCode::Down | KeyCode::Char('j') => selection.select_next(),
-            KeyCode::Home | KeyCode::Char('g') => selection.select_first(),
-            KeyCode::End | KeyCode::Char('G') => selection.select_last(),
-            _ => (),
+            code => move_selection(&mut selection, code),
         }
         if previous != selection.selected() {
             offset = 0;
         }
     }
     Ok(())
+}
+
+fn move_selection(selection: &mut TableState, code: KeyCode) {
+    match code {
+        KeyCode::Up | KeyCode::Char('k') => selection.select_previous(),
+        KeyCode::Down | KeyCode::Char('j') => selection.select_next(),
+        KeyCode::Home | KeyCode::Char('g') => selection.select_first(),
+        KeyCode::End | KeyCode::Char('G') => selection.select_last(),
+        _ => (),
+    }
 }
 
 fn draw(

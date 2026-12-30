@@ -115,6 +115,22 @@ struct Entry {
     exec: bool,
 }
 
+impl Entry {
+    fn verify(&self, path: &Path, meta: &fs::Metadata) -> Result<()> {
+        let hash = if meta.is_symlink() && self.kind == "symlink" {
+            let dest = fs::read_link(path)?;
+            let bytes = dest.as_os_str().as_encoded_bytes();
+            blob_id(bytes, bytes.len() as u64, &self.id)?
+        } else if meta.is_file() && self.kind == "file" && self.exec == (meta.mode() & 0o100 != 0) {
+            blob_id(File::open(path)?, meta.len(), &self.id)?
+        } else {
+            bail!("unsupported or modified file: {}", path.display())
+        };
+        ensure!(hash == self.id, "modified file: {}", path.display());
+        Ok(())
+    }
+}
+
 fn verify_tree(root: &Path, relative: &Path, files: &mut HashMap<PathBuf, Entry>) -> Result<()> {
     for entry in fs::read_dir(root.join(relative))? {
         let entry = entry?;
@@ -139,19 +155,7 @@ fn verify_tree(root: &Path, relative: &Path, files: &mut HashMap<PathBuf, Entry>
         let expected = files
             .remove(&file)
             .with_context(|| format!("untracked or ignored file: {}", path.display()))?;
-        let hash = if meta.is_symlink() && expected.kind == "symlink" {
-            let dest = fs::read_link(&path)?;
-            let bytes = dest.as_os_str().as_encoded_bytes();
-            blob_id(bytes, bytes.len() as u64, &expected.id)?
-        } else if meta.is_file()
-            && expected.kind == "file"
-            && expected.exec == (meta.mode() & 0o100 != 0)
-        {
-            blob_id(File::open(&path)?, meta.len(), &expected.id)?
-        } else {
-            bail!("unsupported or modified file: {}", path.display())
-        };
-        ensure!(hash == expected.id, "modified file: {}", path.display());
+        expected.verify(&path, &meta)?;
     }
     Ok(())
 }

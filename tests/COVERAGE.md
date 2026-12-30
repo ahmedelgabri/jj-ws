@@ -18,7 +18,7 @@ The Bats column names files under `tests/e2e/` without the `.bats` suffix.
 | `root [--project / --name NAME]` | setup | Nested callers after a move, named paths, incompatible flags |
 | `list` / `ls --json -t/--tui` | daily, workflows, tty | Recorded versus live state, current caller, missing paths, JSON and TUI exclusion, keyboard exit |
 | `status` / `st [NAME] -t/--tui` | daily, repair, tty | Snapshot and descendant rebase, partial failures, live changes, navigation, headless refusal |
-| `remove` / `rm [NAME...]` | removal, hooks, repair, tty, workflows | Protected targets, duplicates, ignored and stale files, symlinks, dependencies, multi-selection, cancellation, preflight and partial removal |
+| `remove` / `rm [NAME...]` | removal, hooks, repair, tty, workflows | Protected targets, duplicates, ignored and stale files, symlinked workspaces, nested tracked symlinks, dependencies, multi-selection, cancellation, preflight and partial removal |
 | `update` / `u` | update | Fast-forward, no-op, dirty or dependent trunk, rewritten remote, fetch failure, untouched tasks |
 | `doctor` | setup, repair | Root reactivation, alias conflict, missing and unregistered workspaces, repository opt-in |
 | `forget NAME` | repair | Only missing registrations, moved files preserved |

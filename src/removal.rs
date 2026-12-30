@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 
@@ -55,26 +56,29 @@ pub fn remove(mut names: Vec<String>, approval: Approval) -> Result<()> {
         safety::recheck(path, checkout)?;
     }
     for (name, path, checkout) in targets {
-        work::hook(&project.root, "before-remove", name)?;
-        let fresh = Project::discover()?;
-        fresh.check_layout()?;
-        ensure!(
-            fresh.workspace(name)? == path && !path.join(".git").is_dir(),
-            "workspace changed: {name}"
-        );
-        safety::recheck(path, &checkout)?;
-        run(&project.root, &["workspace", "remove", "--", name])?;
-        let updated = Project::inspect(&project.root)?;
-        ensure!(
-            !path.try_exists()?
-                && !path.is_symlink()
-                && !updated.workspaces.iter().any(|ws| ws.name == *name),
-            "incomplete removal of {name}; inspect {}",
-            path.display()
-        );
-        println!("Removed {name}");
-        work::hook(&project.root, "after-remove", name)
-            .with_context(|| format!("{name} was already removed"))?;
+        remove_one(&project.root, name, path, &checkout)?;
     }
     Ok(())
+}
+
+fn remove_one(root: &Path, name: &str, path: &Path, checkout: &safety::Checkout) -> Result<()> {
+    work::hook(root, "before-remove", name)?;
+    let fresh = Project::discover()?;
+    fresh.check_layout()?;
+    ensure!(
+        fresh.workspace(name)? == path && !path.join(".git").is_dir(),
+        "workspace changed: {name}"
+    );
+    safety::recheck(path, checkout)?;
+    run(root, &["workspace", "remove", "--", name])?;
+    let updated = Project::inspect(root)?;
+    ensure!(
+        !path.try_exists()?
+            && !path.is_symlink()
+            && !updated.workspaces.iter().any(|ws| ws.name == name),
+        "incomplete removal of {name}; inspect {}",
+        path.display()
+    );
+    println!("Removed {name}");
+    work::hook(root, "after-remove", name).with_context(|| format!("{name} was already removed"))
 }

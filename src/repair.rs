@@ -7,7 +7,34 @@ use crate::{
     work::valid_name,
 };
 
-pub fn forget(name: &str, approval: Approval) -> Result<()> {
+#[derive(clap::Args)]
+pub struct Target {
+    name: String,
+    #[command(flatten)]
+    approval: Approval,
+}
+
+#[derive(clap::Subcommand)]
+pub enum Action {
+    /// Forget a missing workspace without deleting files
+    Forget(Target),
+    /// Repair a workspace name to match its existing directory
+    Rename(Target),
+    /// Explicitly update stale files in a named workspace
+    UpdateStale(Target),
+}
+
+impl Action {
+    pub fn run(self) -> Result<()> {
+        match self {
+            Self::Forget(target) => forget(&target.name, target.approval),
+            Self::Rename(target) => rename(&target.name, target.approval),
+            Self::UpdateStale(target) => update_stale(&target.name, target.approval),
+        }
+    }
+}
+
+fn forget(name: &str, approval: Approval) -> Result<()> {
     valid_name(name)?;
     ensure!(name != "trunk", "trunk is protected");
     let project = Project::discover()?;
@@ -43,7 +70,7 @@ pub fn forget(name: &str, approval: Approval) -> Result<()> {
     Ok(())
 }
 
-pub fn update_stale(name: &str, approval: Approval) -> Result<()> {
+fn update_stale(name: &str, approval: Approval) -> Result<()> {
     let project = Project::discover()?;
     project.check_layout()?;
     let path = project.workspace(name)?;
@@ -69,7 +96,7 @@ pub fn update_stale(name: &str, approval: Approval) -> Result<()> {
     Ok(())
 }
 
-pub fn rename(name: &str, approval: Approval) -> Result<()> {
+fn rename(name: &str, approval: Approval) -> Result<()> {
     valid_name(name)?;
     let project = Project::discover()?;
     let current = project

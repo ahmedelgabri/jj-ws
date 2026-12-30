@@ -26,7 +26,7 @@ approve() {
 	terminal 0 jw list --tui -- 'Commit' q
 	[[ $output == *Workspace*Change*State* ]]
 	printf 'edited\n' >alpha/edited.txt
-	terminal 0 jw status --tui -- 'edited.txt' G 'trunk' $'\e'
+	terminal 0 jw status --tui -- 'edited.txt' G 'trunk' g 'alpha' $'\e'
 }
 
 @test "Enter without a marked item or at review cancels removal" {

@@ -39,6 +39,21 @@ load test_helper
 	[[ ! -e ran && -f task/file ]]
 }
 
+@test "removal checks nested tracked symlink targets without following them" {
+	mkdir upstream/nested
+	ln -s ../file upstream/nested/link
+	git -C upstream add nested/link
+	git -C upstream commit -qm 'track a nested symlink'
+	clone_project
+	jw add task
+	ln -sfn ../.gitignore task/nested/link
+	refuse "modified file" jw rm task --force
+	[[ $(readlink task/nested/link) == ../.gitignore ]]
+	ln -sfn ../file task/nested/link
+	jw rm task --force
+	[[ ! -e task && -L trunk/nested/link ]]
+}
+
 @test "removal refuses a symlink substituted for a registered directory" {
 	clone_project
 	jw add task

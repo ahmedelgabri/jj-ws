@@ -127,20 +127,24 @@ pub fn add(name: Option<String>, revision: Option<String>, fetch: bool) -> Resul
         None if interactive => pick_revision(root)?,
         None => "trunk()".to_owned(),
     };
-    let base = resolve(root, &revision)?;
-    hook(root, "before-add", &name)?;
+    add_from(root, &name, &revision)
+}
+
+fn add_from(root: &Path, name: &str, revision: &str) -> Result<()> {
+    let base = resolve(root, revision)?;
+    hook(root, "before-add", name)?;
     let fresh = Project::discover()?;
     ensure!(
-        fresh.root == *root && resolve(root, &revision)? == base,
+        fresh.root == root && resolve(root, revision)? == base,
         "project or parent changed"
     );
     fresh.check_layout()?;
-    available(&fresh, &name)?;
-    let dest = root.join(&name);
+    available(&fresh, name)?;
+    let dest = root.join(name);
     std::fs::create_dir(&dest).with_context(|| format!("cannot reserve {}", dest.display()))?;
-    ui::progress("Creating workspace", || create(root, &name, &base))?;
-    Project::inspect(root)?.verified(&name)?;
-    hook(root, "after-add", &name)
+    ui::progress("Creating workspace", || create(root, name, &base))?;
+    Project::inspect(root)?.verified(name)?;
+    hook(root, "after-add", name)
         .with_context(|| format!("workspace created at {}", dest.display()))?;
     println!("{}", dest.display());
     Ok(())
@@ -165,6 +169,13 @@ pub fn switch(name: Option<String>) -> Result<()> {
     Ok(())
 }
 
+fn live_status(project: &Project, name: &str) -> Result<String> {
+    let path = project.verified(name)?;
+    let out = jj(path).arg("status").stderr(Stdio::inherit()).output()?;
+    ensure!(out.status.success(), "jj status failed");
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 pub fn status(name: Option<String>, tui: bool) -> Result<()> {
     if tui {
         ui::require_tui()?;
@@ -180,12 +191,7 @@ pub fn status(name: Option<String>, tui: bool) -> Result<()> {
         if name.as_ref().is_some_and(|n| n != &ws.name) {
             continue;
         }
-        let result = project.verified(&ws.name).and_then(|path| {
-            let out = jj(path).arg("status").stderr(Stdio::inherit()).output()?;
-            ensure!(out.status.success(), "jj status failed");
-            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-        });
-        match result {
+        match live_status(&project, &ws.name) {
             Ok(report) => reports.push((ws.name.clone(), report)),
             Err(err) => {
                 failed = true;
@@ -193,18 +199,23 @@ pub fn status(name: Option<String>, tui: bool) -> Result<()> {
             }
         }
     }
+    show_status(&reports, tui)?;
+    ensure!(!failed, "some workspaces could not be inspected");
+    Ok(())
+}
+
+fn show_status(reports: &[(String, String)], tui: bool) -> Result<()> {
     if tui && !reports.is_empty() {
         let mut live = Project::discover()?;
         live.workspaces
             .retain(|ws| reports.iter().any(|(name, _)| name == &ws.name));
         ensure!(!live.workspaces.is_empty(), "workspace list changed");
-        ui::browse(live, &reports)?;
+        ui::browse(live, reports)?;
     } else {
         for (name, report) in reports {
             println!("{}\n{report}", name.escape_debug());
         }
     }
-    ensure!(!failed, "some workspaces could not be inspected");
     Ok(())
 }
 
