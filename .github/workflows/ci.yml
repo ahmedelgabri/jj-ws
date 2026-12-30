@@ -50,6 +50,10 @@ jobs:
       - name: Build and run Rust and Bats tests
         run: nix flake check -L
 
+      - name: Check CRAP scores
+        if: matrix.runner == 'ubuntu-latest'
+        run: nix run .#crap -- --fail-above
+
       - name: Check for an unreleased version
         id: version
         if: github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip release]')

@@ -13,6 +13,34 @@
   in {
     packages = forSystems (pkgs: let
       inherit (pkgs) lib;
+      llvm = pkgs.rustc.llvmPackages.llvm;
+      # Upstream #562 fixes the issue520 test when Nix sets CARGO_BUILD_TARGET.
+      cargo-llvm-cov = pkgs.cargo-llvm-cov.overrideAttrs (old: {
+        patches =
+          (old.patches or [])
+          ++ [
+            (pkgs.fetchurl {
+              url = "https://github.com/taiki-e/cargo-llvm-cov/commit/fc8635be950835776a49b29b30e8827f90ef1b00.patch";
+              hash = "sha256-PLUQlR726CA1Trb+dNt6qk/ZaSE27okhZY95ysmNW1Q=";
+            })
+          ];
+      });
+      cargo-crap = pkgs.rustPlatform.buildRustPackage rec {
+        pname = "cargo-crap";
+        version = "0.13.0";
+        src = pkgs.fetchFromGitHub {
+          owner = "minikin";
+          repo = pname;
+          tag = "v${version}";
+          hash = "sha256-KnkbbIPGyBwbn+qerELaCSRJoqyI+T7/FAwgdIIptlw=";
+        };
+        cargoHash = "sha256-2Wp5IXvA1yfvlwujSgy02zXEp8YxCI3N6NIryUF3oYQ=";
+        cargoBuildFlags = [
+          "-p"
+          pname
+        ];
+        cargoTestFlags = cargoBuildFlags ++ ["--lib"];
+      };
       runtime = [pkgs.jujutsu pkgs.git pkgs.coreutils];
       manifest = builtins.fromTOML (builtins.readFile ./Cargo.toml);
       jj-ws = pkgs.rustPlatform.buildRustPackage {
@@ -51,6 +79,38 @@
     in {
       inherit jj-ws;
       default = jj-ws;
+      crap = pkgs.writeShellApplication {
+        name = "crap";
+        runtimeInputs =
+          [
+            cargo-crap
+            pkgs.cargo
+            cargo-llvm-cov
+            pkgs.coreutils
+            pkgs.rustc
+            pkgs.stdenv.cc
+          ]
+          ++ e2eTools pkgs;
+        text = ''
+          export LLVM_COV=${llvm}/bin/llvm-cov
+          export LLVM_PROFDATA=${llvm}/bin/llvm-profdata
+          export CARGO_TARGET_DIR="$PWD/target/crap"
+          env_sh=$(cargo llvm-cov show-env --sh)
+          eval "$env_sh"
+          cargo llvm-cov clean --workspace
+          cargo test --locked >&2
+
+          # Bats needs the installed assets next to the instrumented binary.
+          export JW="$CARGO_TARGET_DIR/bin/jw"
+          install -Dm755 "$CARGO_TARGET_DIR/debug/jw" "$JW"
+          ln -sfn ${jj-ws}/share "$CARGO_TARGET_DIR/share"
+          bats --tap tests/e2e >&2
+
+          lcov="$CARGO_TARGET_DIR/lcov.info"
+          cargo llvm-cov report --lcov --output-path "$lcov"
+          cargo crap --path src --lcov "$lcov" "$@"
+        '';
+      };
     });
 
     checks = eachSystem (system: let

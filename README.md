@@ -327,6 +327,13 @@ nix develop -c bats tests/e2e
 The tests use `result/bin/jw` by default. Set `JW` to another installed
 `bin/jw` path to test that package and its files under `share/`.
 
+Run `nix run .#crap` from the repository root to measure line coverage across
+both suites. [cargo-crap](https://github.com/minikin/cargo-crap) combines
+coverage and complexity to rank functions. The local report highlights scores
+above 30. CI runs `nix run .#crap -- --fail-above` to fail on those scores.
+The LCOV file is `target/crap/lcov.info`. For all functions in JSON, run
+`nix run .#crap -- --format json`.
+
 ## Releases
 
 After CI passes on `main`, the workflow publishes the version from
