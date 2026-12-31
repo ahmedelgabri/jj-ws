@@ -161,7 +161,7 @@ fn verify_tree(root: &Path, relative: &Path, files: &mut HashMap<PathBuf, Entry>
 }
 
 // `jj status` snapshots edits and omits ignored files.
-fn blob_id(mut input: impl Read, len: u64, expected: &str) -> Result<String> {
+pub(crate) fn blob_id(mut input: impl Read, len: u64, expected: &str) -> Result<String> {
     let prefix = format!("blob {len}\0");
     match expected.len() {
         40 => {

@@ -11,7 +11,7 @@ The Bats column names files under `tests/e2e/` without the `.bats` suffix.
 | Command and options | Bats | Behavior checked |
 | --- | --- | --- |
 | `clone SOURCE [DIRECTORY]` | setup, workflows | Derived names, spaces, relocation, existing directories, empty remotes, alias conflicts |
-| `migrate` | migrate, tty | Git and both jj layouts, first task after conversion, existing backup, dirty files, multiple workspaces, cancelled review, failure after backup |
+| `migrate` | migrate, tty | Git and both jj layouts, trunk-only vs. retained checkout, off-trunk history, tracked edits and deletions, untracked and ignored files, modes, symlinks, empty directories, staged changes, collisions, multiple workspaces, cancelled review, failure after backup |
 | `agent-skill --print --dir --replace` | setup, tty, workflows | Bundled content, two destinations, missing and modified copies, symlinks, replacement review |
 | `add [NAME] -r/--revision --fetch` | daily, update, tty, hooks | Parent selection, deliberate `root()`, invalid revsets, collisions, concurrent adds, local versus fetched bases, clean path output |
 | `switch [NAME]` | workflows, repair, tty | Absolute paths, missing targets, selection, cancellation, shell directory changes |

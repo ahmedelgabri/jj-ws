@@ -63,7 +63,11 @@ pub fn prepare(root: &Path) -> Result<()> {
     let base = trunk(root)?;
     run(root, &["workspace", "rename", RESERVED])?;
     run(root, &["sparse", "set", "--clear"])?;
-    crate::work::create(root, "trunk", &base)?;
+    finish(root, &base)
+}
+
+pub fn finish(root: &Path, base: &str) -> Result<()> {
+    crate::work::create(root, "trunk", base, &[])?;
     let reference = root.join("trunk");
     let parent = query(
         &reference,

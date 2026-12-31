@@ -8,25 +8,23 @@ use serde::Deserialize;
 use crate::project::{Project, RESERVED, resolve};
 use crate::{jj, query, setup::run, ui};
 
-pub fn create(root: &Path, name: &str, base: &str) -> Result<()> {
+pub fn create(root: &Path, name: &str, base: &str, options: &[&str]) -> Result<()> {
     let destination = root.join(name);
-    run(
-        root,
-        &[
-            "workspace",
-            "add",
-            "--sparse-patterns",
-            "full",
-            "--colocate",
-            "--name",
-            name,
-            "-r",
-            base,
-            destination
-                .to_str()
-                .context("workspace path is not UTF-8")?,
-        ],
-    )
+    let args = [
+        "workspace",
+        "add",
+        "--sparse-patterns",
+        "full",
+        "--colocate",
+        "--name",
+        name,
+        "-r",
+        base,
+        destination
+            .to_str()
+            .context("workspace path is not UTF-8")?,
+    ];
+    run(root, &[options, &args].concat())
 }
 
 pub fn hook(root: &Path, event: &str, name: &str) -> Result<()> {
@@ -142,7 +140,7 @@ fn add_from(root: &Path, name: &str, revision: &str) -> Result<()> {
     available(&fresh, name)?;
     let dest = root.join(name);
     std::fs::create_dir(&dest).with_context(|| format!("cannot reserve {}", dest.display()))?;
-    ui::progress("Creating workspace", || create(root, name, &base))?;
+    ui::progress("Creating workspace", || create(root, name, &base, &[]))?;
     Project::inspect(root)?.verified(name)?;
     hook(root, "after-add", name)
         .with_context(|| format!("workspace created at {}", dest.display()))?;

@@ -132,21 +132,41 @@ in `trunk/`.
 
 ### Convert an existing repository
 
-**Migration is experimental.** Use a full, clean checkout with its own Git
-store. Move ignored and untracked files out first and stop other writers.
-Run `jw migrate` at the repository root to review the paths and steps before
-confirming.
+**Migration is experimental.** Stop other writers and run `jw migrate` at
+the repository root. Review the paths and steps before confirming. Use
+`jw migrate --dry-run` for a read-only preview.
 
-- **Git only:** Check out the default branch at its recorded remote tip.
-  Migration uses `origin/HEAD` or the sole remote's HEAD without fetching.
-  With no remote, the only local branch becomes `trunk()`. If the choice is
-  ambiguous, initialize jj and configure `trunk()` first.
-- **Colocated or non-colocated jj:** Keep a single clean workspace based on
-  `trunk()`. Migration uses the existing jj repository and history.
+A clean checkout on the default branch or an empty jj change on `trunk()`
+needs only `trunk/`. If you are working elsewhere or have local changes,
+`jw migrate` creates two independent workspaces:
 
-Allow space for a full copy in the sibling `PROJECT.jw-backup/` directory.
-For Git-only projects, the backup is made before jj initialization and
-remains a plain Git repository.
+- `trunk/` is a clean checkout of the recorded default revision.
+- `current/` keeps your original working files, including edits, deletions,
+  ignored and untracked files, symlinks, permissions and empty directories.
+  Git and jj metadata are managed separately. Continue your work here.
+
+If the checkout contains files outside the recorded tree, migration sets
+`snapshot.auto-track = "none()"` in `current/` only. This prevents a later
+`jj status` from adding private files. Use `jj file track PATH` for new files.
+To restore normal tracking, first ignore or move any private files, then
+run `jj config unset --workspace snapshot.auto-track` inside `current/`.
+
+Use a full checkout with its own Git store. Staged changes, nested
+repositories and special files are not supported. If migration needs
+`current/`, that name must be free at the repository root.
+
+- **Git only:** Stay on your branch. Migration uses the recorded `origin/HEAD`
+  or the sole remote's HEAD without fetching. With no remote, the only local
+  branch becomes `trunk()`. If the choice is ambiguous, initialize jj and
+  configure `trunk()` first.
+- **Colocated or non-colocated jj:** Start with one active workspace and
+  a mutable, conflict-free, single-parent change without dependents or tags.
+  In a colocated checkout, Git HEAD must match the jj parent. Migration
+  uses the existing history and snapshots edits to tracked files.
+
+Allow space for a full copy in the sibling `PROJECT.jw-backup/` directory
+and for the new workspaces. The backup includes private files. For Git-only
+projects it is made before jj initialization and remains a plain Git repository.
 
 See [Recovery](#recovery) if conversion or setup stops early.
 

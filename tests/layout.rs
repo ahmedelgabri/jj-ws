@@ -477,9 +477,6 @@ fn check_jj_migration(mode: &str) {
     );
     let root = repo.0.path().join("before");
     repo.refuse("before", &["migrate"], "terminal");
-    fs::write(root.join(".env"), "secret").unwrap();
-    repo.refuse("before", &["migrate", "--force"], ".env");
-    fs::remove_file(root.join(".env")).unwrap();
     let preview = repo.run("before", "jw", &["migrate", "--dry-run"]);
     assert!(preview.contains("trunk") && preview.contains("pending"));
     assert_eq!(preview.contains("Disable Git colocation"), colocated);
@@ -519,6 +516,7 @@ fn check_jj_migration(mode: &str) {
 fn assert_migrated(repo: &Repo, parent: &str) {
     let root = repo.0.path().join("before");
     assert!(root.join("trunk/.git").is_file());
+    assert!(!root.join("current").exists());
     assert!(!root.join(".git").exists());
     assert!(!root.join("file").exists());
     assert_eq!(
@@ -595,17 +593,69 @@ fn git_migration_backs_up_before_initializing_jj() {
 }
 
 #[test]
-fn git_migration_refuses_an_ambiguous_or_non_default_branch_without_changes() {
+fn git_migration_keeps_the_topic_tip_and_dirty_files_separate_from_trunk() {
     let repo = git_repo();
     repo.run(".", "git", &["clone", "source", "before"]);
     repo.run("before", "git", &["switch", "-c", "feature"]);
-    repo.refuse("before", &["migrate", "--force"], "default branch");
+    let root = repo.0.path().join("before");
+    fs::write(root.join("file"), "topic").unwrap();
+    repo.run(
+        "before",
+        "git",
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "-am",
+            "topic",
+        ],
+    );
+    let tip = repo.run("before", "git", &["rev-parse", "HEAD"]);
+    fs::write(root.join("file"), "unstaged").unwrap();
+    fs::write(root.join(".env"), "ignored").unwrap();
+    fs::write(root.join("local"), "untracked").unwrap();
+    repo.run("before", "jw", &["migrate", "--force"]);
+    assert_eq!(
+        fs::read_to_string(root.join("trunk/file")).unwrap(),
+        "hello"
+    );
+    assert_eq!(
+        repo.run(
+            "before/current",
+            "jj",
+            &["log", "--no-graph", "-r", "@-", "-T", "commit_id"]
+        ),
+        tip
+    );
+    assert_eq!(repo.run("before/current", "jj", &["diff", "-s"]), "M file");
+    for (name, value) in [
+        ("file", "unstaged"),
+        (".env", "ignored"),
+        ("local", "untracked"),
+    ] {
+        assert_eq!(
+            fs::read_to_string(root.join("current").join(name)).unwrap(),
+            value
+        );
+        assert_eq!(
+            fs::read_to_string(repo.0.path().join("before.jw-backup/repository").join(name))
+                .unwrap(),
+            value
+        );
+        assert!(!root.join(name).exists());
+    }
+    repo.run("before", "jw", &["doctor"]);
+}
+
+#[test]
+fn git_migration_refuses_ambiguous_local_branches() {
+    let repo = git_repo();
     repo.run("source", "git", &["branch", "other"]);
     repo.refuse("source", &["migrate", "--force"], "ambiguous local trunk");
-    for name in ["before", "source"] {
-        assert!(!repo.0.path().join(name).join(".jj").exists());
-        assert!(!repo.0.path().join(format!("{name}.jw-backup")).exists());
-    }
+    assert!(!repo.0.path().join("source/.jj").exists());
+    assert!(!repo.0.path().join("source.jw-backup").exists());
 }
 
 #[test]
@@ -613,9 +663,6 @@ fn local_git_migration_checks_files_and_keeps_the_only_branch_as_trunk() {
     let repo = git_repo();
     let root = repo.0.path().join("source");
     let head = repo.run("source", "git", &["rev-parse", "HEAD"]);
-    fs::write(root.join(".env"), "secret").unwrap();
-    repo.refuse("source", &["migrate", "--force"], ".env");
-    fs::remove_file(root.join(".env")).unwrap();
     fs::write(root.join("file"), "staged").unwrap();
     repo.run("source", "git", &["add", "file"]);
     fs::write(root.join("file"), "hello").unwrap();

@@ -43,10 +43,12 @@ enum Action {
         source: String,
         directory: Option<PathBuf>,
     },
-    /// Convert a clean Git or jj checkout into a managed project (experimental)
+    /// Convert a Git or jj checkout into a managed project (experimental)
     ///
     /// Review the migration plan and confirm in the same view. A backup is made
-    /// before conversion. Use --dry-run to print the plan without a prompt.
+    /// before conversion. Keep local work and off-trunk checkouts in current/
+    /// alongside a clean trunk/. Staged Git changes are not supported.
+    /// Use --dry-run to print the plan without a prompt.
     Migrate {
         #[command(flatten)]
         approval: Approval,
