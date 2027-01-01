@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
-use crate::project::{Project, RESERVED, resolve};
+use crate::project::{Project, resolve};
 use crate::{jj, query, setup::run, ui};
 
 pub fn create(root: &Path, name: &str, base: &str, options: &[&str]) -> Result<()> {
@@ -56,21 +56,7 @@ pub fn hook(root: &Path, event: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn valid_name(name: &str) -> Result<()> {
-    ensure!(
-        !name.is_empty()
-            && name.trim() == name
-            && !name.starts_with(['.', '-'])
-            && !name.contains(['/', '\\'])
-            && !name.chars().any(char::is_control)
-            && name != RESERVED,
-        "invalid or reserved workspace name: {name:?}"
-    );
-    Ok(())
-}
-
 fn available(project: &Project, name: &str) -> Result<()> {
-    valid_name(name)?;
     let path = project.root.join(name);
     ensure!(
         !project.workspaces.iter().any(|ws| ws.name == name)
@@ -115,6 +101,7 @@ pub fn add(name: Option<String>, revision: Option<String>, fetch: bool) -> Resul
         Some(name) => name,
         None => ui::prompt("New workspace name")?,
     };
+    let name = project.workspace_name(&name)?;
     available(&project, &name)?;
     let root = &project.root;
     if fetch {
@@ -151,7 +138,7 @@ fn add_from(root: &Path, name: &str, revision: &str) -> Result<()> {
 pub fn switch(name: Option<String>) -> Result<()> {
     let project = Project::discover()?;
     let name = match name {
-        Some(name) => name,
+        Some(name) => project.workspace_name(&name)?,
         None => ui::pick_one(
             "Switch",
             project
@@ -180,6 +167,10 @@ pub fn status(name: Option<String>, tui: bool) -> Result<()> {
     }
     let project = Project::discover()?;
     project.check_root()?;
+    let name = name
+        .as_deref()
+        .map(|name| project.workspace_name(name))
+        .transpose()?;
     if let Some(name) = &name {
         project.workspace(name)?;
     }

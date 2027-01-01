@@ -183,6 +183,14 @@ a revision that exists in your repository. Each workspace starts with a new
 change on top of its parent. `jw add` prints the absolute path and does not
 create a bookmark.
 
+In workspace names, `jw` replaces each `/` or `\` with `-`. For example,
+`jw add feature/auth -r feature/auth` creates `feature-auth/` from the
+`feature/auth` revision. Both `jw switch feature/auth` and
+`jw switch feature-auth` select the same workspace. Adding either name
+again fails. If jj already has a workspace with the literal input name,
+`jw` refuses to redirect it to a different workspace. Use `feature-auth@`
+in jj revsets.
+
 ### Switch workspaces
 
 Without shell integration, `jw switch` prints the absolute path. Pass a name

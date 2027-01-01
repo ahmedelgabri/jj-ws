@@ -2,6 +2,14 @@
 
 load test_helper
 
+@test "a literal jj workspace name cannot redirect removal to a different workspace" {
+	clone_project
+	jw add feature-auth
+	jj --quiet workspace add --name 'feature\auth' --sparse-patterns full --colocate -r 'trunk()' './feature\auth'
+	refuse "ambiguous workspace" jw rm 'feature\auth' --force
+	[[ -f 'feature\auth/file' && -f feature-auth/file ]]
+}
+
 @test "force still requires distinct named targets and protects the caller and trunk" {
 	clone_project
 	jw add task

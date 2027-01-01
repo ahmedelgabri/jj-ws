@@ -14,8 +14,8 @@ approve() {
 
 @test "interactive add and switch keep picker output out of captured paths" {
 	clone_project
-	terminal 0 bash -c 'jw add >../created' -- 'New workspace name' $'alpha\r' 'trunk()' $'\r'
-	[[ $(<../created) == "$PWD/alpha" && -f alpha/file ]]
+	terminal 0 bash -c 'jw add >../created' -- 'New workspace name' $'feature/alpha\r' 'trunk()' $'\r'
+	[[ $(<../created) == "$PWD/feature-alpha" && -f feature-alpha/file ]]
 	terminal 0 bash -c 'jw switch >../selected' -- 'alpha' $'\r'
 	cmp ../created ../selected
 }

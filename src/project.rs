@@ -153,6 +153,30 @@ impl Project {
         })
     }
 
+    pub fn workspace_name(&self, input: &str) -> Result<String> {
+        let separators = ['/', '\\'];
+        ensure!(
+            !input
+                .split(separators)
+                .any(|part| matches!(part, "." | "..")),
+            "invalid or reserved workspace name: {input:?}"
+        );
+        let name = input.replace(separators, "-");
+        ensure!(
+            name == input || !self.workspaces.iter().any(|ws| ws.name == input),
+            "ambiguous workspace: {input:?} is registered in jj; refusing to target {name:?}"
+        );
+        ensure!(
+            !name.is_empty()
+                && name.trim() == name
+                && !name.starts_with(['.', '-'])
+                && !name.chars().any(char::is_control)
+                && name != RESERVED,
+            "invalid or reserved workspace name: {name:?}"
+        );
+        Ok(name)
+    }
+
     pub fn workspace(&self, name: &str) -> Result<&Path> {
         let ws = self
             .workspaces

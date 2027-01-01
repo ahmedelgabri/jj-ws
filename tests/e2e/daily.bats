@@ -7,10 +7,31 @@ load test_helper
 	ln -s ../missing dangling
 	mkdir existing
 	refuse "invalid or reserved" jw add ../escape
+	refuse "invalid or reserved" jw add task/../escape
 	refuse "invalid or reserved" jw add jj-ws-root
+	refuse "invalid or reserved" jw add jj/ws/root
 	refuse "already exists" jw add dangling
 	refuse "already exists" jw add existing
 	[[ -L dangling && ! -e ../missing && ! -e ../escape && ! -e existing/.jj ]]
+}
+
+@test "separators flatten workspace names but not revision names" {
+	clone_project
+	jj --quiet bookmark create feature/auth -r 'trunk()'
+	run -0 --separate-stderr jw add feature/auth -r feature/auth
+	[[ $output == "$PWD/feature-auth" && ! -e feature ]]
+	[[ $(jw switch 'feature\auth') == "$PWD/feature-auth" ]]
+	[[ $(jj ws root --name feature/auth) == "$PWD/feature-auth" ]]
+	run -0 jw status feature/auth
+	[[ ${lines[0]} == feature-auth ]]
+	refuse "already exists: feature-auth" jw add feature-auth
+	refuse "already exists: feature-auth" jw add 'feature\auth'
+	refuse "duplicate target: feature-auth" jw rm feature/auth feature-auth --force
+	[[ -f feature-auth/file ]]
+	run -0 jw rm feature/auth -n
+	[[ $output == *"$PWD/feature-auth"* ]]
+	jw rm feature/auth --force
+	[[ ! -e feature-auth ]]
 }
 
 @test "revisions require a single parent and root history must be deliberate" {

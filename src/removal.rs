@@ -5,13 +5,7 @@ use anyhow::{Context, Result, ensure};
 
 use crate::{Approval, project::Project, safety, setup::run, ui, work};
 
-pub fn remove(mut names: Vec<String>, approval: Approval) -> Result<()> {
-    ensure!(
-        !approval.force || !names.is_empty(),
-        "--force requires explicit workspace names"
-    );
-    let project = Project::discover()?;
-    project.check_layout()?;
+fn removal_names(project: &Project, mut names: Vec<String>) -> Result<Vec<String>> {
     if names.is_empty() {
         let choices = project
             .workspaces
@@ -21,11 +15,24 @@ pub fn remove(mut names: Vec<String>, approval: Approval) -> Result<()> {
             .collect();
         names = ui::pick("Remove", choices, true)?;
     }
+    names
+        .iter()
+        .map(|name| project.workspace_name(name))
+        .collect()
+}
+
+pub fn remove(names: Vec<String>, approval: Approval) -> Result<()> {
+    ensure!(
+        !approval.force || !names.is_empty(),
+        "--force requires explicit workspace names"
+    );
+    let project = Project::discover()?;
+    project.check_layout()?;
+    let names = removal_names(&project, names)?;
     let mut seen = HashSet::new();
     let mut targets = Vec::new();
     let mut review = Vec::new();
     for name in &names {
-        work::valid_name(name)?;
         ensure!(name != "trunk", "trunk is protected");
         ensure!(seen.insert(name), "duplicate target: {name}");
         let path = project.workspace(name)?;

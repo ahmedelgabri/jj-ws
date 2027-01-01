@@ -68,6 +68,8 @@ enum Action {
         approval: Approval,
     },
     /// Create a colocated workspace on trunk() or a single parent revision
+    ///
+    /// Replace each slash or backslash in NAME with a hyphen. Revisions are unchanged.
     Add {
         name: Option<String>,
         #[arg(short = 'r', long)]
@@ -155,7 +157,7 @@ fn root(project: bool, name: Option<String>) -> Result<()> {
     let path = if project {
         &layout.root
     } else if let Some(name) = name {
-        layout.workspace(&name)?
+        layout.workspace(&layout.workspace_name(&name)?)?
     } else {
         &layout.caller
     };

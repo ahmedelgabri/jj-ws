@@ -13,12 +13,12 @@ The Bats column names files under `tests/e2e/` without the `.bats` suffix.
 | `clone SOURCE [DIRECTORY]` | setup, workflows | Derived names, spaces, relocation, existing directories, empty remotes, alias conflicts |
 | `migrate` | migrate, tty | Git and both jj layouts, trunk-only vs. retained checkout, off-trunk history, tracked edits and deletions, untracked and ignored files, modes, symlinks, empty directories, staged changes, collisions, multiple workspaces, cancelled review, failure after backup |
 | `agent-skill --print --dir --replace` | setup, tty, workflows | Bundled content, two destinations, missing and modified copies, symlinks, replacement review |
-| `add [NAME] -r/--revision --fetch` | daily, update, tty, hooks | Parent selection, deliberate `root()`, invalid revsets, collisions, concurrent adds, local versus fetched bases, clean path output |
-| `switch [NAME]` | workflows, repair, tty | Absolute paths, missing targets, selection, cancellation, shell directory changes |
-| `root [--project / --name NAME]` | setup | Nested callers after a move, named paths, incompatible flags |
+| `add [NAME] -r/--revision --fetch` | daily, update, tty, hooks | Parent selection, deliberate `root()`, invalid revsets, separator normalization, name collisions, concurrent adds, local versus fetched bases, clean path output |
+| `switch [NAME]` | workflows, daily, repair, tty | Absolute paths, missing targets, selection, cancellation, shell directory changes |
+| `root [--project / --name NAME]` | setup, daily | Nested callers after a move, named paths, incompatible flags |
 | `list` / `ls --json -t/--tui` | daily, workflows, tty | Recorded versus live state, current caller, missing paths, JSON and TUI exclusion, keyboard exit |
 | `status` / `st [NAME] -t/--tui` | daily, repair, tty | Snapshot and descendant rebase, partial failures, live changes, navigation, headless refusal |
-| `remove` / `rm [NAME...]` | removal, hooks, repair, tty, workflows | Protected targets, duplicates, ignored and stale files, symlinked workspaces, nested tracked symlinks, dependencies, multi-selection, cancellation, preflight and partial removal |
+| `remove` / `rm [NAME...]` | removal, daily, hooks, repair, tty, workflows | Protected targets, ambiguous names, duplicates, ignored and stale files, symlinked workspaces, nested tracked symlinks, dependencies, multi-selection, cancellation, preflight and partial removal |
 | `update` / `u` | update | Fast-forward, no-op, dirty or dependent trunk, rewritten remote, fetch failure, untouched tasks |
 | `doctor` | setup, repair | Root reactivation, alias conflict, missing and unregistered workspaces, repository opt-in |
 | `forget NAME` | repair | Only missing registrations, moved files preserved |

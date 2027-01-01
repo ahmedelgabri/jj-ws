@@ -4,7 +4,6 @@ use crate::{
     Approval,
     project::{Project, RESERVED},
     setup::run,
-    work::valid_name,
 };
 
 #[derive(clap::Args)]
@@ -34,13 +33,13 @@ impl Action {
     }
 }
 
-fn forget(name: &str, approval: Approval) -> Result<()> {
-    valid_name(name)?;
-    ensure!(name != "trunk", "trunk is protected");
+fn forget(input: &str, approval: Approval) -> Result<()> {
     let project = Project::discover()?;
-    let path = project.root.join(name);
+    let name = project.workspace_name(input)?;
+    ensure!(name != "trunk", "trunk is protected");
+    let path = project.root.join(&name);
     let check = |project: &Project| -> Result<String> {
-        project.check_except(Some(name))?;
+        project.check_except(Some(&name))?;
         let ws = project
             .workspaces
             .iter()
@@ -58,7 +57,7 @@ fn forget(name: &str, approval: Approval) -> Result<()> {
         &[path.display().to_string()],
     )? {
         ensure!(check(&Project::discover()?)? == before, "workspace changed");
-        run(&project.root, &["workspace", "forget", "--", name])?;
+        run(&project.root, &["workspace", "forget", "--", &name])?;
         ensure!(
             !Project::inspect(&project.root)?
                 .workspaces
@@ -70,15 +69,16 @@ fn forget(name: &str, approval: Approval) -> Result<()> {
     Ok(())
 }
 
-fn update_stale(name: &str, approval: Approval) -> Result<()> {
+fn update_stale(input: &str, approval: Approval) -> Result<()> {
     let project = Project::discover()?;
+    let name = project.workspace_name(input)?;
     project.check_layout()?;
-    let path = project.workspace(name)?;
+    let path = project.workspace(&name)?;
     if approval.authorize("Update stale working files", &[path.display().to_string()])? {
         let fresh = Project::discover()?;
         fresh.check_layout()?;
         ensure!(
-            fresh.workspace(name)? == path
+            fresh.workspace(&name)? == path
                 && fresh
                     .workspaces
                     .iter()
@@ -96,9 +96,9 @@ fn update_stale(name: &str, approval: Approval) -> Result<()> {
     Ok(())
 }
 
-fn rename(name: &str, approval: Approval) -> Result<()> {
-    valid_name(name)?;
+fn rename(input: &str, approval: Approval) -> Result<()> {
     let project = Project::discover()?;
+    let name = project.workspace_name(input)?;
     let current = project
         .workspaces
         .iter()
@@ -110,7 +110,7 @@ fn rename(name: &str, approval: Approval) -> Result<()> {
     );
     // `jj workspace rename` does not move the directory.
     ensure!(
-        project.root.join(name) == project.caller,
+        project.root.join(&name) == project.caller,
         "new name must match the directory"
     );
     let validate = |p: &Project| -> Result<()> {
@@ -129,7 +129,7 @@ fn rename(name: &str, approval: Approval) -> Result<()> {
     let target = format!("{}: {} -> {name}", project.caller.display(), current.name);
     if approval.authorize("Repair workspace registration", &[target])? {
         validate(&Project::discover()?)?;
-        run(&project.caller, &["workspace", "rename", "--", name])?;
+        run(&project.caller, &["workspace", "rename", "--", &name])?;
         Project::inspect(&project.root)?.check_layout()?;
     }
     Ok(())
